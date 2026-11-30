@@ -8,7 +8,6 @@ QuizAI giúp biến tài liệu học tập thành bài kiểm tra trắc nghi�
 [![Express](https://img.shields.io/badge/Express-4-000000?logo=express&logoColor=white)](https://expressjs.com/)
 [![MySQL](https://img.shields.io/badge/MySQL%2FMariaDB-database-4479a1?logo=mysql&logoColor=white)](https://www.mysql.com/)
 
-**Mã nguồn:** [github.com/dung1511/quizz_ai](https://github.com/dung1511/quizz_ai)  
 **Chạy thử cục bộ:** `http://localhost:3000`  
 Hiện chưa có đường dẫn demo trực tuyến được cấu hình trong repository.
 
