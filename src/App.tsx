@@ -10,6 +10,7 @@ import {
   QuizStyle,
   SampleDocument,
   DocumentSource,
+  CognitiveLevelDistribution,
 } from './types';
 import {
   INITIAL_QUIZ_SET,
@@ -116,15 +117,22 @@ export default function App() {
     content: string;
     documentTitle: string;
     numQuestions: number;
+    cognitiveDistribution: CognitiveLevelDistribution;
     difficulty: DifficultyLevel;
     questionType: QuestionType;
     quizStyle: QuizStyle;
-    scopeChapterId?: string;
+    scopeChapterTitle?: string;
     strictSourceOnly: boolean;
   }>({
     content: SAMPLE_DOCUMENTS[0].content,
     documentTitle: SAMPLE_DOCUMENTS[0].fileName,
     numQuestions: 10,
+    cognitiveDistribution: {
+      recognition: 3,
+      comprehension: 3,
+      application: 2,
+      advancedApplication: 2,
+    },
     difficulty: 'medium',
     questionType: 'multiple_choice',
     quizStyle: 'standard',
@@ -136,10 +144,11 @@ export default function App() {
     content: string;
     documentTitle: string;
     numQuestions: number;
+    cognitiveDistribution: CognitiveLevelDistribution;
     difficulty: DifficultyLevel;
     questionType: QuestionType;
     quizStyle: QuizStyle;
-    scopeChapterId?: string;
+    scopeChapterTitle?: string;
     strictSourceOnly: boolean;
   }) => {
     setGenerationConfig(config);
@@ -286,7 +295,7 @@ export default function App() {
       ...generationConfig,
       content,
       documentTitle: doc.fileName,
-      scopeChapterId: undefined,
+      scopeChapterTitle: undefined,
     });
     setCurrentScreen('upload');
   };
@@ -379,10 +388,11 @@ export default function App() {
             documentTitle={generationConfig.documentTitle}
             documentContent={generationConfig.content}
             numQuestions={generationConfig.numQuestions}
+            cognitiveDistribution={generationConfig.cognitiveDistribution}
             difficulty={generationConfig.difficulty}
             questionType={generationConfig.questionType}
             quizStyle={generationConfig.quizStyle}
-            scopeChapterId={generationConfig.scopeChapterId}
+            scopeChapterTitle={generationConfig.scopeChapterTitle}
             strictSourceOnly={generationConfig.strictSourceOnly}
             onComplete={handleGenerationComplete}
             onCancel={() => setCurrentScreen('upload')}

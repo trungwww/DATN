@@ -52,8 +52,17 @@ import {
   saveQuizAttemptRecord,
   saveQuizAndSources,
 } from './server/storage';
-import { AccountUser, QuizAttempt, QuizAttemptRecord, QuizSet } from './src/types';
+import {
+  AccountUser,
+  QuizAttempt,
+  QuizAttemptRecord,
+  QuizSet,
+} from './src/types';
 import { renderTikzPreview, TikzPreviewError } from './server/tikzPreviewService';
+import {
+  getCognitiveQuestionCount,
+  isValidCognitiveLevelDistribution,
+} from './src/utils/matrixUtils';
 
 dotenv.config();
 
@@ -449,20 +458,63 @@ async function startServer() {
   // Tạo đề thi dựa trên ma trận đề, gắn nguồn chi tiết, validator
   app.post('/api/quizzes/generate', async (req, res) => {
     try {
-      const { document, numQuestions, difficulty, customMatrix, strictSourceOnly } = req.body;
+      const {
+        document,
+        numQuestions,
+        difficulty,
+        cognitiveDistribution,
+        customMatrix,
+        focusChapterTitle,
+        strictSourceOnly,
+      } = req.body;
       if (!document || !document.rawText) {
         res.status(400).json({ error: 'Invalid document payload' });
         return;
       }
 
-      const questionCount = Math.max(1, Math.min(50, Number(numQuestions) || 10));
+      if (
+        cognitiveDistribution !== undefined &&
+        !isValidCognitiveLevelDistribution(cognitiveDistribution)
+      ) {
+        res.status(400).json({
+          error:
+            'Phân bổ mức độ phải là số nguyên không âm, có tổng từ 1 đến 50 câu hỏi.',
+          code: 'INVALID_COGNITIVE_DISTRIBUTION',
+        });
+        return;
+      }
+
+      if (focusChapterTitle !== undefined && typeof focusChapterTitle !== 'string') {
+        res.status(400).json({
+          error: 'Tên chương cần lọc phải là chuỗi hợp lệ.',
+          code: 'INVALID_CHAPTER_SCOPE',
+        });
+        return;
+      }
+
+      const questionCount = cognitiveDistribution
+        ? getCognitiveQuestionCount(cognitiveDistribution)
+        : Math.max(1, Math.min(50, Number(numQuestions) || 10));
+      if (
+        cognitiveDistribution &&
+        numQuestions !== undefined &&
+        Number(numQuestions) !== questionCount
+      ) {
+        res.status(400).json({
+          error: 'Tổng số câu không khớp với tổng phân bổ các mức độ.',
+          code: 'COGNITIVE_DISTRIBUTION_TOTAL_MISMATCH',
+        });
+        return;
+      }
       const diffLevel = difficulty || 'medium';
 
       const result = await generateExamWithAI({
         document,
         numQuestions: questionCount,
         difficulty: diffLevel,
+        cognitiveDistribution,
         customMatrix,
+        focusChapterTitle: focusChapterTitle || undefined,
         strictSourceOnly: strictSourceOnly !== false,
       });
 

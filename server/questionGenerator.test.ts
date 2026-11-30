@@ -2,6 +2,46 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DocumentChunk, DocumentSource } from '../src/types';
 import { generateExamWithAI, validateGeneratedQuestion } from './questionGenerator';
+import { isValidCognitiveLevelDistribution } from '../src/utils/matrixUtils';
+
+test('cognitive distribution accepts only totals from 1 through 50', () => {
+  assert.equal(
+    isValidCognitiveLevelDistribution({
+      recognition: 10,
+      comprehension: 15,
+      application: 15,
+      advancedApplication: 10,
+    }),
+    true
+  );
+  assert.equal(
+    isValidCognitiveLevelDistribution({
+      recognition: 0,
+      comprehension: 0,
+      application: 0,
+      advancedApplication: 0,
+    }),
+    false
+  );
+  assert.equal(
+    isValidCognitiveLevelDistribution({
+      recognition: 50,
+      comprehension: 1,
+      application: 0,
+      advancedApplication: 0,
+    }),
+    false
+  );
+  assert.equal(
+    isValidCognitiveLevelDistribution({
+      recognition: 1.5,
+      comprehension: 0,
+      application: 0,
+      advancedApplication: 0,
+    }),
+    false
+  );
+});
 
 test('strict generation fills unmatched fallback questions with distinct grounded variants', async (t) => {
   const originalApiKey = process.env.GEMINI_API_KEY;
@@ -87,6 +127,92 @@ test('strict generation fills unmatched fallback questions with distinct grounde
     const normalizedAnswer = correctOption.text.toLowerCase().replace(/\s+/g, ' ').trim();
     assert.equal(normalizedAnswer.length > 50 && normalizedQuote.includes(normalizedAnswer), false);
   }
+
+  const scopedChapterTitle = 'Chương 2 – Phạm vi riêng';
+  const scopedChunks = Array.from({ length: 4 }, (_, index) => ({
+    id: `scoped-chunk-${index + 1}`,
+    documentId: 'doc-1',
+    chapterId: 'chapter-2',
+    chapterTitle: scopedChapterTitle,
+    sectionId: `scoped-section-${index + 1}`,
+    sectionTitle: `2.${index + 1} Nguyên tắc ${index + 1}`,
+    pageNumber: index + 2,
+    content: `Nguyên tắc phạm vi riêng ${index + 1} quy định cách xử lý dữ liệu trong tài liệu học tập.`,
+  }));
+  const scopedDocument: DocumentSource = {
+    ...document,
+    chapters: [
+      ...document.chapters,
+      {
+        id: 'chapter-2',
+        chapterNumber: 2,
+        title: scopedChapterTitle,
+        pageStart: 2,
+        pageEnd: 5,
+        sections: [],
+      },
+    ],
+    chunks: [...document.chunks, ...scopedChunks],
+    knowledgeUnits: [
+      ...document.knowledgeUnits,
+      ...scopedChunks.map((chunk, index) => ({
+        id: `scoped-ku-${index + 1}`,
+        documentId: 'doc-1',
+        chapter: scopedChapterTitle,
+        section: chunk.sectionTitle,
+        name: `Nguyên tắc phạm vi riêng ${index + 1}`,
+        type: 'principle' as const,
+        description: chunk.content,
+        importance: 'core' as const,
+        sourceChunkId: chunk.id,
+        sourceText: chunk.content,
+        pageNumber: chunk.pageNumber,
+      })),
+    ],
+  };
+  const cognitiveResult = await generateExamWithAI({
+    document: scopedDocument,
+    numQuestions: 4,
+    difficulty: 'medium',
+    cognitiveDistribution: {
+      recognition: 1,
+      comprehension: 1,
+      application: 1,
+      advancedApplication: 1,
+    },
+    focusChapterTitle: scopedChapterTitle,
+  });
+  assert.equal(cognitiveResult.questions.length, 4);
+  assert.equal(cognitiveResult.matrix.grandTotal, 4);
+  assert.equal(cognitiveResult.matrix.totalEasy, 1);
+  assert.equal(cognitiveResult.matrix.totalMedium, 1);
+  assert.equal(cognitiveResult.matrix.totalHard, 2);
+  assert.deepEqual(
+    cognitiveResult.questions.reduce(
+      (counts, question) => {
+        if (question.cognitiveLevel) counts[question.cognitiveLevel] += 1;
+        return counts;
+      },
+      {
+        recognition: 0,
+        comprehension: 0,
+        application: 0,
+        advancedApplication: 0,
+      }
+    ),
+    {
+      recognition: 1,
+      comprehension: 1,
+      application: 1,
+      advancedApplication: 1,
+    }
+  );
+  assert.equal(
+    cognitiveResult.questions.every(
+      (question) => question.source.chapter === scopedChapterTitle
+    ),
+    true
+  );
 });
 
 test('generated question validation rejects truncated answers, junk distractors, and false quotes', () => {

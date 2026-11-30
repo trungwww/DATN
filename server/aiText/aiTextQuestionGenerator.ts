@@ -341,18 +341,19 @@ Nhiệm vụ: Tạo câu hỏi trắc nghiệm 4 phương án (A, B, C, D) CHỈ
 QUY TẮC BẮT BUỘC:
 1. Chỉ tạo câu hỏi nằm trong phạm vi kiến thức của tài liệu học tập đã biên soạn. Không tự ý bịa thêm kiến thức ngoài tài liệu.
 2. Mỗi câu hỏi có ĐÚNG 4 phương án A, B, C, D khác nhau hoàn toàn về nội dung và ĐÚNG 1 đáp án đúng duy nhất.
-3. Phân bổ đều vị trí đáp án đúng qua A, B, C, D (không dồn hết vào A).
-4. Phương án nhiễu phải là các lỗi sai thường gặp của học sinh, có độ dài tương đương đáp án đúng và hợp lý trong cùng ngữ cảnh. Tuyệt đối không dùng các câu vô nghĩa như "Không bao giờ có nghiệm thực", "Không cần tính đạo hàm".
-5. ${
+3. Phân bổ vị trí đáp án đúng ngẫu nhiên và cân bằng trên toàn bộ đề, lý tưởng khoảng 25% cho mỗi vị trí A, B, C, D; không lặp cùng một chữ cái liên tiếp một cách máy móc.
+4. Không dùng phương án phụ thuộc vào thứ tự/chữ cái, ví dụ "Cả A và B đều đúng", "Chỉ A và C đúng", "Tất cả/Không có đáp án nào ở trên", hoặc "All/None of the above". Explanation phải giải thích theo nội dung đáp án, không tham chiếu chữ cái A/B/C/D.
+5. Phương án nhiễu phải là các lỗi sai thường gặp của học sinh, có độ dài tương đương đáp án đúng và hợp lý trong cùng ngữ cảnh. Tuyệt đối không dùng các câu vô nghĩa như "Không bao giờ có nghiệm thực", "Không cần tính đạo hàm".
+6. ${
     pkg.request.includeExplanation
       ? 'Bắt buộc cung cấp giải thích chi tiết (explanation) thống nhất với đáp án đúng và trích dẫn căn cứ.'
       : 'Cung cấp giải thích ngắn gọn (explanation) nêu rõ đáp án đúng dựa trên đoạn nào.'
   }
-6. Trường "sourceText" phải là đoạn nội dung nguyên văn (ít nhất 25 ký tự) trích trực tiếp từ tài liệu học tập làm căn cứ tạo câu hỏi.
-7. Trường "generationReason" phải giải thích ngắn gọn câu hỏi này kiểm tra đơn vị kiến thức nào và tại sao quan trọng (ít nhất 20 ký tự).
-8. Nếu bộ tài liệu có nguồn Web, trường "sourceRefId" phải là ID của nguồn được liệt kê ngay cạnh đơn vị kiến thức tương ứng; không chọn nguồn khác mục chỉ để điền ID.
-9. Với biểu thức toán học, dùng LaTeX inline dạng $...$ khi phù hợp. Nếu câu hỏi liên quan đến đồ thị hàm số, hình học phẳng hoặc hình không gian, tạo trường "tikz_code" có mã hình phù hợp. ${hasExplicitDiagramRequest ? 'Người dùng yêu cầu có biểu đồ/hình để vận dụng: bắt buộc tạo ít nhất một câu vận dụng có hình; mọi câu cần đọc hình để trả lời phải có tikz_code khác null.' : 'Nếu người dùng không yêu cầu hình, chỉ tạo hình khi nó thực sự giúp giải câu hỏi.'} Mã phải nằm trong môi trường \\begin{tikzpicture} ... \\end{tikzpicture}; chỉ dùng lệnh draw, fill, node, coordinate, path, addplot và môi trường axis/scope. Trục đồ thị phải có nhãn và dữ liệu trong hình phải khớp chính xác với đề bài. Không dùng lệnh đọc/ghi tệp, định nghĩa macro hay lệnh hệ thống. Nếu câu hỏi không cần hình, đặt "tikz_code": null.
-10. ${
+7. Trường "sourceText" phải là đoạn nội dung nguyên văn (ít nhất 25 ký tự) trích trực tiếp từ tài liệu học tập làm căn cứ tạo câu hỏi.
+8. Trường "generationReason" phải giải thích ngắn gọn câu hỏi này kiểm tra đơn vị kiến thức nào và tại sao quan trọng (ít nhất 20 ký tự).
+9. Nếu bộ tài liệu có nguồn Web, trường "sourceRefId" phải là ID của nguồn được liệt kê ngay cạnh đơn vị kiến thức tương ứng; không chọn nguồn khác mục chỉ để điền ID.
+10. Với biểu thức toán học, dùng LaTeX inline dạng $...$ khi phù hợp. Nếu câu hỏi liên quan đến đồ thị hàm số, hình học phẳng hoặc hình không gian, tạo trường "tikz_code" có mã hình phù hợp. ${hasExplicitDiagramRequest ? 'Người dùng yêu cầu có biểu đồ/hình để vận dụng: bắt buộc tạo ít nhất một câu vận dụng có hình; mọi câu cần đọc hình để trả lời phải có tikz_code khác null.' : 'Nếu người dùng không yêu cầu hình, chỉ tạo hình khi nó thực sự giúp giải câu hỏi.'} Mã phải nằm trong môi trường \\begin{tikzpicture} ... \\end{tikzpicture}; chỉ dùng lệnh draw, fill, node, coordinate, path, addplot và môi trường axis/scope. Trục đồ thị phải có nhãn và dữ liệu trong hình phải khớp chính xác với đề bài. Không dùng lệnh đọc/ghi tệp, định nghĩa macro hay lệnh hệ thống. Nếu câu hỏi không cần hình, đặt "tikz_code": null.
+11. ${
     requiresApplication
       ? 'Với câu Thông hiểu/Vận dụng, không hỏi định nghĩa suông. Hãy tạo câu yêu cầu tính toán hoặc phân tích tình huống cụ thể; riêng Toán có thể cho hàm số cụ thể (ví dụ y = x^3 - 3x + 2) để hỏi cực trị, tọa độ điểm uốn hoặc đồ thị. Chỉ dùng dữ kiện phù hợp với kiến thức đã xác nhận.'
       : 'Với câu Nhận biết, vẫn phải kiểm tra kiến thức cụ thể trong tài liệu, không chép nguyên văn thành câu hỏi.'

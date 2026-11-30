@@ -11,6 +11,7 @@ import {
   generateQuestionsFromKnowledge,
 } from './aiTextQuestionGenerator';
 import { findBestSourceChunk } from '../sourceMatcher';
+import { shuffleAnswerOptions } from '../questionOptionShuffler';
 
 export interface KnowledgeQuestionValidationResult {
   validQuestions: Question[];
@@ -375,6 +376,7 @@ export async function generateAndValidateWithRepair(
         ...q,
         questionNumber: idx + 1,
       }));
+      const shuffledQuestions = shuffleAnswerOptions(finalQuestions);
       const warning =
         `Hệ thống AI đang quá tải hoặc tạm thời không ổn định. ` +
         `Đã tạo ${finalQuestions.length}/${targetCount} câu hỏi đạt chuẩn; ` +
@@ -388,8 +390,8 @@ export async function generateAndValidateWithRepair(
       );
 
       return {
-        matrix: matrixForQuestions(matrix, finalQuestions),
-        questions: finalQuestions,
+        matrix: matrixForQuestions(matrix, shuffledQuestions),
+        questions: shuffledQuestions,
         repairAttemptsUsed,
         warning,
       };
@@ -414,6 +416,7 @@ export async function generateAndValidateWithRepair(
     ...q,
     questionNumber: idx + 1,
   }));
+  const shuffledQuestions = shuffleAnswerOptions(finalQuestions);
 
   emit(
     'validate_questions',
@@ -423,7 +426,7 @@ export async function generateAndValidateWithRepair(
 
   return {
     matrix,
-    questions: finalQuestions,
+    questions: shuffledQuestions,
     repairAttemptsUsed,
   };
 }

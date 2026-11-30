@@ -8,10 +8,16 @@ import {
   DocumentChapter,
   KnowledgeUnit,
   DocumentSource,
+  CognitiveLevel,
+  CognitiveLevelDistribution,
+  MAX_DOCUMENT_QUESTION_COUNT,
 } from '../types';
 import { SAMPLE_DOCUMENTS, RECENT_QUIZZES_LIST } from '../data/sampleData';
 import { ExamMatrixModal } from './ExamMatrixModal';
-import { buildExamMatrix } from '../utils/matrixUtils';
+import {
+  buildExamMatrixFromCognitiveDistribution,
+  getCognitiveQuestionCount,
+} from '../utils/matrixUtils';
 import { extractDocumentApi, processDocumentApi } from '../services/api';
 import { AiTextFlow } from './AiTextFlow';
 
@@ -20,16 +26,27 @@ interface UploadScreenProps {
     content: string;
     documentTitle: string;
     numQuestions: number;
+    cognitiveDistribution: CognitiveLevelDistribution;
     difficulty: DifficultyLevel;
     questionType: QuestionType;
     quizStyle: QuizStyle;
-    scopeChapterId?: string;
+    scopeChapterTitle?: string;
     strictSourceOnly: boolean;
   }) => void;
   onSelectRecentQuiz: (quiz: QuizSet) => void;
   onRegisterDocument?: (doc: DocumentSource | SampleDocument) => void;
   onQuizCreated?: (quiz: QuizSet) => void;
 }
+
+const COGNITIVE_LEVEL_FIELDS: {
+  key: CognitiveLevel;
+  label: string;
+}[] = [
+  { key: 'recognition', label: 'Nhận biết' },
+  { key: 'comprehension', label: 'Thông hiểu' },
+  { key: 'application', label: 'Vận dụng' },
+  { key: 'advancedApplication', label: 'Vận dụng cao' },
+];
 
 export const UploadScreen: React.FC<UploadScreenProps> = ({
   onStartGenerate,
@@ -59,8 +76,13 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   });
 
   const [pastedText, setPastedText] = useState<string>('');
-  const [numQuestions, setNumQuestions] = useState<number>(10);
-  const [difficulty, setDifficulty] = useState<DifficultyLevel>('medium');
+  const [cognitiveDistribution, setCognitiveDistribution] =
+    useState<CognitiveLevelDistribution>({
+      recognition: 3,
+      comprehension: 3,
+      application: 2,
+      advancedApplication: 2,
+    });
   const [questionType, setQuestionType] = useState<QuestionType>('multiple_choice');
   const [quizStyle, setQuizStyle] = useState<QuizStyle>('standard');
   const [scopeChapterId, setScopeChapterId] = useState<string>('all');
@@ -206,6 +228,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   };
 
   const handleStart = () => {
+    if (!isQuestionCountValid) return;
     if (activeTab === 'text' && isPastedBinary) {
       setExtractionError(
         'Văn bản dán chứa mã nhị phân PK / [Content_Types].xml. Vui lòng không sử dụng mã nhị phân để tạo đề.'
@@ -222,17 +245,39 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       activeTab === 'upload'
         ? uploadedFile.name
         : 'Văn bản đã dán';
+    const overallDifficulty =
+      cognitiveDistribution.application + cognitiveDistribution.advancedApplication >=
+      Math.ceil(numQuestions / 2)
+        ? 'hard'
+        : cognitiveDistribution.recognition >= Math.ceil(numQuestions * 0.6)
+          ? 'easy'
+          : 'medium';
 
     onStartGenerate({
       content: contentToUse,
       documentTitle: docName,
       numQuestions,
-      difficulty,
+      cognitiveDistribution,
+      difficulty: overallDifficulty,
       questionType,
       quizStyle,
-      scopeChapterId: scopeChapterId === 'all' ? undefined : scopeChapterId,
+      scopeChapterTitle:
+        scopeChapterId === 'all'
+          ? undefined
+          : currentChapters.find((chapter) => chapter.id === scopeChapterId)?.title,
       strictSourceOnly,
     });
+  };
+
+  const numQuestions = getCognitiveQuestionCount(cognitiveDistribution);
+  const isQuestionCountValid =
+    numQuestions > 0 && numQuestions <= MAX_DOCUMENT_QUESTION_COUNT;
+  const updateCognitiveCount = (level: CognitiveLevel, value: string) => {
+    const parsed = Number(value);
+    const count = Number.isFinite(parsed)
+      ? Math.max(0, Math.min(MAX_DOCUMENT_QUESTION_COUNT, Math.floor(parsed)))
+      : 0;
+    setCognitiveDistribution((current) => ({ ...current, [level]: count }));
   };
 
   const currentChapters = React.useMemo(() => {
@@ -249,7 +294,14 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
     return result.length > 0 ? result : raw;
   }, [uploadedFile.chapters]);
 
-  const currentMatrix = buildExamMatrix(currentChapters, numQuestions, difficulty);
+  const matrixChapters =
+    scopeChapterId === 'all'
+      ? currentChapters
+      : currentChapters.filter((chapter) => chapter.id === scopeChapterId);
+  const currentMatrix = buildExamMatrixFromCognitiveDistribution(
+    matrixChapters,
+    cognitiveDistribution
+  );
 
   return (
     <div className="w-full px-4 sm:px-8 lg:px-12 py-8 sm:py-12 space-y-10 sm:space-y-12">
@@ -592,44 +644,38 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
               {/* Generator Controls Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
-                {/* Number of Questions */}
-                <div className="space-y-1.5">
+                {/* Cognitive level distribution */}
+                <div className="space-y-2 sm:col-span-2">
                   <label className="text-xs font-bold text-slate-700 flex items-center justify-between">
-                    <span>Số lượng câu hỏi</span>
-                    <span className="text-green-700 font-extrabold">{numQuestions} câu</span>
+                    <span>Số câu theo mức độ nhận thức</span>
+                    <span className="text-green-700 font-extrabold">
+                      Tổng: {numQuestions} câu
+                    </span>
                   </label>
-                  <div className="flex items-center gap-2">
-                    {[5, 10, 20, 30].map((num) => (
-                      <button
-                        key={num}
-                        type="button"
-                        onClick={() => setNumQuestions(num)}
-                        className={`flex-1 py-1.5 rounded-lg border text-xs font-bold transition-all ${
-                          numQuestions === num
-                            ? 'border-green-600 bg-green-50 text-green-700'
-                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                        }`}
-                      >
-                        {num}
-                      </button>
+                  <div className="grid grid-cols-2 gap-2">
+                    {COGNITIVE_LEVEL_FIELDS.map(({ key, label }) => (
+                      <label key={key} className="space-y-1 text-[11px] font-semibold text-slate-600">
+                        <span>{label}</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={MAX_DOCUMENT_QUESTION_COUNT}
+                          step={1}
+                          value={cognitiveDistribution[key]}
+                          onChange={(event) => updateCognitiveCount(key, event.target.value)}
+                          aria-label={`Số câu ${label}`}
+                          className="w-full p-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-800 focus:border-green-600 focus:ring-1 focus:ring-green-600"
+                        />
+                      </label>
                     ))}
                   </div>
-                </div>
-
-                {/* Difficulty */}
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-slate-700 block">
-                    Mức độ phân hóa
-                  </label>
-                  <select
-                    value={difficulty}
-                    onChange={(e) => setDifficulty(e.target.value as DifficultyLevel)}
-                    className="w-full p-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-800"
-                  >
-                    <option value="medium">Tổng hợp (Nhận biết - Thông hiểu - Vận dụng)</option>
-                    <option value="easy">Nhận biết & Thông hiểu (Cơ bản)</option>
-                    <option value="hard">Vận dụng & Vận dụng cao (Nâng cao)</option>
-                  </select>
+                  {!isQuestionCountValid && (
+                    <p role="status" className="text-[11px] text-amber-700">
+                      {numQuestions === 0
+                        ? 'Hãy chọn ít nhất 1 câu hỏi.'
+                        : `Tổng số câu không được vượt quá ${MAX_DOCUMENT_QUESTION_COUNT}.`}
+                    </p>
+                  )}
                 </div>
 
                 {/* Scope / Chapters */}
@@ -679,9 +725,9 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
                 <button
                   onClick={handleStart}
-                  disabled={isExtracting}
+                  disabled={isExtracting || !isQuestionCountValid}
                   id="btn-start-generating"
-                  className="w-full sm:w-auto px-8 py-3.5 rounded-2xl bg-[#15803d] hover:bg-[#166534] disabled:opacity-50 text-white font-bold text-sm shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full sm:w-auto px-8 py-3.5 rounded-2xl bg-[#15803d] hover:bg-[#166534] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-sm shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[20px]">auto_awesome</span>
                   <span>Bắt đầu AI phân tích & Tạo đề thi</span>

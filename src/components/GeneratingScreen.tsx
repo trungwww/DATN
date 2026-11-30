@@ -1,15 +1,22 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { DifficultyLevel, QuestionType, QuizStyle, QuizSet } from '../types';
+import {
+  CognitiveLevelDistribution,
+  DifficultyLevel,
+  QuestionType,
+  QuizStyle,
+  QuizSet,
+} from '../types';
 import { processDocumentApi, generateExamApi } from '../services/api';
 
 interface GeneratingScreenProps {
   documentTitle: string;
   documentContent: string;
   numQuestions: number;
+  cognitiveDistribution: CognitiveLevelDistribution;
   difficulty: DifficultyLevel;
   questionType: QuestionType;
   quizStyle: QuizStyle;
-  scopeChapterId?: string;
+  scopeChapterTitle?: string;
   strictSourceOnly: boolean;
   onComplete: (quizSet: QuizSet) => void;
   onCancel?: () => void;
@@ -19,10 +26,11 @@ export const GeneratingScreen: React.FC<GeneratingScreenProps> = ({
   documentTitle,
   documentContent,
   numQuestions,
+  cognitiveDistribution,
   difficulty,
   questionType,
   quizStyle,
-  scopeChapterId,
+  scopeChapterTitle,
   strictSourceOnly,
   onComplete,
   onCancel,
@@ -125,7 +133,9 @@ export const GeneratingScreen: React.FC<GeneratingScreenProps> = ({
         const examResult = await generateExamApi({
           document: docSource,
           numQuestions,
+          cognitiveDistribution,
           difficulty,
+          focusChapterTitle: scopeChapterTitle,
           strictSourceOnly,
         });
 
@@ -171,7 +181,18 @@ export const GeneratingScreen: React.FC<GeneratingScreenProps> = ({
     }
 
     executePipeline();
-  }, [documentContent, documentTitle, numQuestions, difficulty, questionType, quizStyle, strictSourceOnly, onComplete]);
+  }, [
+    documentContent,
+    documentTitle,
+    numQuestions,
+    cognitiveDistribution,
+    difficulty,
+    questionType,
+    quizStyle,
+    scopeChapterTitle,
+    strictSourceOnly,
+    onComplete,
+  ]);
 
   const formatTime = (secs: number) => {
     const m = Math.floor(secs / 60).toString().padStart(2, '0');

@@ -6,6 +6,7 @@ import {
   Question,
   ExamMatrix,
   DifficultyLevel,
+  CognitiveLevelDistribution,
   ExamPaperConfig,
   SampleDocument,
   ParsedQuizRequest,
@@ -173,8 +174,10 @@ export async function processDocumentApi(
 export async function generateExamApi(params: {
   document: DocumentSource;
   numQuestions: number;
+  cognitiveDistribution?: CognitiveLevelDistribution;
   difficulty: DifficultyLevel;
   customMatrix?: ExamMatrix;
+  focusChapterTitle?: string;
   strictSourceOnly?: boolean;
 }): Promise<{
   matrix: ExamMatrix;

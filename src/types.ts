@@ -63,6 +63,21 @@ export interface DifficultyDistribution {
   hard: number;
 }
 
+export type CognitiveLevel =
+  | 'recognition'
+  | 'comprehension'
+  | 'application'
+  | 'advancedApplication';
+
+export interface CognitiveLevelDistribution {
+  recognition: number;
+  comprehension: number;
+  application: number;
+  advancedApplication: number;
+}
+
+export const MAX_DOCUMENT_QUESTION_COUNT = 50;
+
 export interface ParsedQuizRequest {
   id: string;
   quizTitle: string;
@@ -195,6 +210,7 @@ export interface Question {
   correctAnswer: 'A' | 'B' | 'C' | 'D';
   explanation: string;
   difficulty: 'easy' | 'medium' | 'hard';
+  cognitiveLevel?: CognitiveLevel;
   topic: string;
   source: QuestionSource; // Mandatory source mapping
   validation: QuestionValidation;

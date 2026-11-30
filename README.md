@@ -155,7 +155,7 @@ Khi sửa cấu hình hoặc cập nhật mã backend, dừng tiến trình hi�
 ### Tạo đề từ tài liệu
 
 1. Chọn PDF, DOCX hoặc TXT, hoặc chuyển sang mục nhập nội dung theo chủ đề.
-2. Chọn số câu, độ khó, phạm vi tài liệu và chế độ kiểm định nguồn.
+2. Trong luồng tài liệu, nhập số câu cho từng mức **Nhận biết**, **Thông hiểu**, **Vận dụng** và **Vận dụng cao**; tổng được tính tự động và giới hạn tối đa 50 câu. Chọn phạm vi tài liệu và chế độ kiểm định nguồn.
 3. Bắt đầu tạo đề, xem bộ câu hỏi rồi chọn **Làm bài**.
 4. Khi nộp bài, kết quả và bộ câu hỏi của lượt thi được lưu vào tài khoản.
 
