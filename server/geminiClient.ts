@@ -1,7 +1,7 @@
 import { GoogleGenAI, GenerateContentResponse } from '@google/genai';
 
-export const AI_MODEL = 'gemini-3.5-flash-lite'; 
-export const FALLBACK_AI_MODEL = 'gemini-2.5-flash'; // Hoặc để trống nếu không cần
+export const AI_MODEL = 'gemini-3.5-flash-lite';
+export const FALLBACK_AI_MODEL = 'gemini-3.8-flash';
 
 export class AiServiceError extends Error {
   statusCode: number;
@@ -199,8 +199,8 @@ function classifyProviderError(err: any, step: string): AiServiceError {
 
   if (status === 404 || lower.includes('not_found')) {
     return new AiServiceError(
-      `Mô hình AI (${AI_MODEL}) không tìm thấy hoặc không được hỗ trợ trên tài khoản hiện tại.`,
-      { statusCode: 404, code: 'MODEL_NOT_FOUND', step, retryable: false }
+      'Mô hình AI không tìm thấy hoặc không được hỗ trợ trên tài khoản hiện tại.',
+      { statusCode: 404, code: 'MODEL_NOT_FOUND', step, retryable: true }
     );
   }
 
@@ -294,6 +294,7 @@ export async function callGeminiWithRetry<T = GenerateContentResponse>(options: 
         currentModel !== fallbackModel &&
         (classified.code === 'RATE_LIMITED' ||
           classified.code === 'SERVICE_UNAVAILABLE' ||
+          classified.code === 'MODEL_NOT_FOUND' ||
           classified.code === 'TIMEOUT');
 
       const exponentialBackoffMs = Math.min(12000, 3000 * Math.pow(2, attempt));
