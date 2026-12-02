@@ -4,6 +4,7 @@ import { SourceViewerModal } from './SourceViewerModal';
 import { PracticeModal } from './PracticeModal';
 import { MathText } from './MathText';
 import { TikzPreview } from './TikzPreview';
+import { QuestionDiagram } from './QuestionDiagram';
 
 interface QuizReviewScreenProps {
   attempt: QuizAttempt;
@@ -205,7 +206,9 @@ export const QuizReviewScreen: React.FC<QuizReviewScreenProps> = ({
                 illustration={q.illustration}
                 questionText={q.questionText}
                 tikzCode={q.tikz_code}
+                diagramSvg={q.diagramSvg}
               />
+              <QuestionDiagram svg={q.diagramSvg} />
 
               {/* 4 Options */}
               <div className="space-y-2">

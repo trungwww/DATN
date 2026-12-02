@@ -1,13 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { QuestionIllustration } from '../types';
-import { getMathIllustrationFallback } from '../utils/mathIllustrations';
+import { getQuestionIllustration } from '../utils/mathIllustrations';
 import { sanitizeTikzCode } from '../utils/tikzValidation';
+import { QuestionDiagram } from './QuestionDiagram';
 import { TikzFigure } from './TikzFigure';
 
 interface TikzPreviewProps {
   illustration?: QuestionIllustration;
   questionText?: string;
   tikzCode?: string | null;
+  diagramSvg?: string | null;
 }
 
 interface TikzPreviewResponse {
@@ -17,21 +19,13 @@ interface TikzPreviewResponse {
 
 const previewCache = new Map<string, string>();
 
-function getIllustration(
-  illustration: QuestionIllustration | undefined,
-  questionText: string | undefined
-): QuestionIllustration | undefined {
-  return illustration?.needsImage || !questionText
-    ? illustration
-    : getMathIllustrationFallback(questionText);
-}
-
 export const TikzPreview: React.FC<TikzPreviewProps> = ({
   illustration: sourceIllustration,
   questionText,
   tikzCode,
+  diagramSvg,
 }) => {
-  const illustration = getIllustration(sourceIllustration, questionText);
+  const illustration = getQuestionIllustration(sourceIllustration, questionText);
   const containerRef = useRef<HTMLDivElement>(null);
   const [isVisible, setIsVisible] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string>();
@@ -125,6 +119,10 @@ export const TikzPreview: React.FC<TikzPreviewProps> = ({
     };
   }, [code, directTikzCode, illustration?.needsImage, isVisible]);
 
+  if (diagramSvg?.trim()) return null;
+  if (illustration?.diagramSvg?.trim()) {
+    return <QuestionDiagram svg={illustration.diagramSvg} />;
+  }
   if (directTikzCode) {
     return <TikzFigure tikzCode={directTikzCode} />;
   }

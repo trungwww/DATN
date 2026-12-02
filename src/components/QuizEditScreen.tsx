@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { QuizSet, Question, DifficultyLevel, QuestionIllustration } from '../types';
 import { sanitizeTikzCode } from '../utils/tikzValidation';
 import { TikzPreview } from './TikzPreview';
+import { QuestionDiagram } from './QuestionDiagram';
 
 interface QuizEditScreenProps {
   quizSet: QuizSet;
@@ -387,7 +388,9 @@ export const QuizEditScreen: React.FC<QuizEditScreenProps> = ({
                   <TikzPreview
                     illustration={activeQuestion.illustration}
                     tikzCode={activeQuestion.tikz_code}
+                    diagramSvg={activeQuestion.diagramSvg}
                   />
+                  <QuestionDiagram svg={activeQuestion.diagramSvg} />
                   <p className="text-[11px] text-[#777587]">
                     Chỉ nhập lệnh vẽ bên trong môi trường tikzpicture, không cần thêm begin/end. Có thể dùng draw, node, coordinate, fill và addplot.
                   </p>

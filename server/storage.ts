@@ -10,6 +10,7 @@ import {
   WebResearchSource,
 } from '../src/types';
 import { withKnowledgeReviewStatus } from './aiText/knowledgeValidation';
+import { sanitizeQuizSetDiagrams } from './svgSanitizer';
 
 const LEGACY_DB_FILE = path.join(process.cwd(), '.data', 'quizai-store.json');
 const LEGACY_MIGRATION_KEY = 'legacy_json_store_imported';
@@ -96,6 +97,7 @@ async function storeQuiz(
   quiz: QuizSet,
   userId?: string
 ): Promise<void> {
+  const safeQuiz = sanitizeQuizSetDiagrams(quiz);
   await connection.execute(
     `INSERT INTO quizai_quizzes (id, user_id, knowledge_package_id, created_at, payload)
      VALUES (?, ?, ?, ?, ?)
@@ -104,11 +106,11 @@ async function storeQuiz(
        created_at = VALUES(created_at),
        payload = VALUES(payload)`,
     [
-      quiz.id,
+      safeQuiz.id,
       userId || null,
-      quiz.knowledgePackageId || null,
-      quiz.createdAt,
-      JSON.stringify(quiz),
+      safeQuiz.knowledgePackageId || null,
+      safeQuiz.createdAt,
+      JSON.stringify(safeQuiz),
     ]
   );
 }
@@ -336,23 +338,27 @@ export async function saveQuizAttemptRecord(
   userId: string,
   record: QuizAttemptRecord
 ): Promise<QuizAttemptRecord> {
+  const safeRecord: QuizAttemptRecord = {
+    ...record,
+    quizSet: sanitizeQuizSetDiagrams(record.quizSet),
+  };
   try {
     await getPool().execute(
       `INSERT INTO quizai_attempts
         (id, user_id, quiz_id, attempt_type, source_attempt_id, attempt_payload, quiz_payload, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       [
-        record.attempt.id,
+        safeRecord.attempt.id,
         userId,
-        record.quizSet.id,
-        record.attemptType,
-        record.sourceAttemptId || null,
-        JSON.stringify(record.attempt),
-        JSON.stringify(record.quizSet),
-        record.attempt.completedAt,
+        safeRecord.quizSet.id,
+        safeRecord.attemptType,
+        safeRecord.sourceAttemptId || null,
+        JSON.stringify(safeRecord.attempt),
+        JSON.stringify(safeRecord.quizSet),
+        safeRecord.attempt.completedAt,
       ]
     );
-    return record;
+    return safeRecord;
   } catch (error) {
     const duplicate =
       typeof error === 'object' &&
@@ -364,26 +370,27 @@ export async function saveQuizAttemptRecord(
     const [rows] = await getPool().execute<QuizAttemptRow[]>(
       `SELECT id, user_id, quiz_id, attempt_type, source_attempt_id, attempt_payload, quiz_payload
        FROM quizai_attempts WHERE id = ?`,
-      [record.attempt.id]
+      [safeRecord.attempt.id]
     );
     const existing = rows[0];
     if (
       !existing ||
       existing.user_id !== userId ||
-      existing.quiz_id !== record.quizSet.id ||
-      existing.attempt_type !== record.attemptType ||
-      existing.source_attempt_id !== (record.sourceAttemptId || null) ||
-      existing.quiz_payload !== JSON.stringify(record.quizSet) ||
+      existing.quiz_id !== safeRecord.quizSet.id ||
+      existing.attempt_type !== safeRecord.attemptType ||
+      existing.source_attempt_id !== (safeRecord.sourceAttemptId || null) ||
+      JSON.stringify(sanitizeQuizSetDiagrams(JSON.parse(existing.quiz_payload) as QuizSet)) !==
+        JSON.stringify(safeRecord.quizSet) ||
       JSON.stringify(
         (JSON.parse(existing.attempt_payload) as QuizAttemptRecord['attempt']).answers
-      ) !== JSON.stringify(record.attempt.answers)
+      ) !== JSON.stringify(safeRecord.attempt.answers)
     ) {
       throw new Error('Mã lượt làm bài đã được sử dụng cho dữ liệu khác.');
     }
 
     return {
       attempt: JSON.parse(existing.attempt_payload) as QuizAttemptRecord['attempt'],
-      quizSet: JSON.parse(existing.quiz_payload) as QuizSet,
+      quizSet: sanitizeQuizSetDiagrams(JSON.parse(existing.quiz_payload) as QuizSet),
       attemptType: existing.attempt_type,
       sourceAttemptId: existing.source_attempt_id || undefined,
     };
@@ -402,7 +409,7 @@ export async function getQuizAttemptRecord(
   if (!rows.length) return null;
   return {
     attempt: JSON.parse(rows[0].attempt_payload) as QuizAttemptRecord['attempt'],
-    quizSet: JSON.parse(rows[0].quiz_payload) as QuizSet,
+    quizSet: sanitizeQuizSetDiagrams(JSON.parse(rows[0].quiz_payload) as QuizSet),
     attemptType: rows[0].attempt_type,
     sourceAttemptId: rows[0].source_attempt_id || undefined,
   };
@@ -416,7 +423,7 @@ export async function listQuizAttemptRecords(userId: string): Promise<QuizAttemp
   );
   return rows.map((row) => ({
     attempt: JSON.parse(row.attempt_payload) as QuizAttemptRecord['attempt'],
-    quizSet: JSON.parse(row.quiz_payload) as QuizSet,
+    quizSet: sanitizeQuizSetDiagrams(JSON.parse(row.quiz_payload) as QuizSet),
     attemptType: row.attempt_type,
     sourceAttemptId: row.source_attempt_id || undefined,
   }));
@@ -458,6 +465,7 @@ export async function saveQuizAndSources(
   knowledgePackage: KnowledgePackage | undefined,
   userId: string
 ): Promise<QuizSet> {
+  const safeQuiz = sanitizeQuizSetDiagrams(quiz);
   await withTransaction(async (connection) => {
     if (knowledgePackage) {
       const confirmedPackage = withKnowledgeReviewStatus(
@@ -466,9 +474,9 @@ export async function saveQuizAndSources(
       );
       await storeKnowledgePackage(connection, confirmedPackage);
     }
-    await storeQuiz(connection, quiz, userId);
+    await storeQuiz(connection, safeQuiz, userId);
   });
-  return quiz;
+  return safeQuiz;
 }
 
 export async function getQuizById(id: string, userId?: string): Promise<QuizSet | null> {
@@ -480,7 +488,9 @@ export async function getQuizById(id: string, userId?: string): Promise<QuizSet 
     query,
     params
   );
-  return rows.length ? (JSON.parse(rows[0].payload) as QuizSet) : null;
+  return rows.length
+    ? sanitizeQuizSetDiagrams(JSON.parse(rows[0].payload) as QuizSet)
+    : null;
 }
 
 export async function listQuizzes(userId: string): Promise<QuizSet[]> {
@@ -488,7 +498,7 @@ export async function listQuizzes(userId: string): Promise<QuizSet[]> {
     'SELECT payload FROM quizai_quizzes WHERE user_id = ? ORDER BY created_at DESC',
     [userId]
   );
-  return rows.map((row) => JSON.parse(row.payload) as QuizSet);
+  return rows.map((row) => sanitizeQuizSetDiagrams(JSON.parse(row.payload) as QuizSet));
 }
 
 export async function getQuizSources(quizId: string, userId: string): Promise<{

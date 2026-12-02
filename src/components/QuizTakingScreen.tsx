@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { QuizSet, QuizAttempt } from '../types';
 import { MathText } from './MathText';
 import { TikzPreview } from './TikzPreview';
+import { QuestionDiagram } from './QuestionDiagram';
 
 interface QuizTakingScreenProps {
   quizSet: QuizSet;
@@ -276,7 +277,9 @@ export const QuizTakingScreen: React.FC<QuizTakingScreenProps> = ({
                 illustration={currentQuestion.illustration}
                 questionText={currentQuestion.questionText}
                 tikzCode={currentQuestion.tikz_code}
+                diagramSvg={currentQuestion.diagramSvg}
               />
+              <QuestionDiagram svg={currentQuestion.diagramSvg} />
               <p className="text-xs text-[#777587]">
                 Chọn 1 trong 4 phương án bên dưới (hoặc dùng phím tắt A, B, C, D):
               </p>

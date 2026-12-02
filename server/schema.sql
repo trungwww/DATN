@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS quizai_web_sources (
     ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Question data is stored in the serialized quiz payload, including optional per-question diagramSvg.
 CREATE TABLE IF NOT EXISTS quizai_quizzes (
   id VARCHAR(191) NOT NULL,
   user_id VARCHAR(191) NULL,
@@ -69,6 +70,7 @@ CREATE TABLE IF NOT EXISTS quizai_sessions (
     ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Attempts keep a serialized quiz snapshot so existing rows remain compatible with optional diagramSvg.
 CREATE TABLE IF NOT EXISTS quizai_attempts (
   id VARCHAR(191) NOT NULL,
   user_id VARCHAR(191) NOT NULL,

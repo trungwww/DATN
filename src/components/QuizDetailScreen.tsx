@@ -6,6 +6,7 @@ import { ExamMatrixModal } from './ExamMatrixModal';
 import { PracticeModal } from './PracticeModal';
 import { MathText } from './MathText';
 import { TikzPreview } from './TikzPreview';
+import { QuestionDiagram } from './QuestionDiagram';
 import { normalizeQuizTitle } from '../utils/quizTitle';
 
 interface QuizDetailScreenProps {
@@ -464,7 +465,9 @@ export const QuizDetailScreen: React.FC<QuizDetailScreenProps> = ({
                 illustration={question.illustration}
                 questionText={question.questionText}
                 tikzCode={question.tikz_code}
+                diagramSvg={question.diagramSvg}
               />
+              <QuestionDiagram svg={question.diagramSvg} />
 
               {/* 4 Options Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">

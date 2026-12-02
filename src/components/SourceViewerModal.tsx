@@ -2,6 +2,7 @@ import React from 'react';
 import { Question } from '../types';
 import { MathText } from './MathText';
 import { TikzPreview } from './TikzPreview';
+import { QuestionDiagram } from './QuestionDiagram';
 
 interface SourceViewerModalProps {
   question: Question | null;
@@ -79,7 +80,9 @@ export const SourceViewerModal: React.FC<SourceViewerModalProps> = ({
               illustration={question.illustration}
               questionText={question.questionText}
               tikzCode={question.tikz_code}
+              diagramSvg={question.diagramSvg}
             />
+            <QuestionDiagram svg={question.diagramSvg} />
             <div className="mt-2 flex items-center gap-2 text-xs">
               <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-medium">
                 Đáp án đúng: {question.correctAnswer}

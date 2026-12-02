@@ -3,6 +3,7 @@ import { Question, DocumentSource } from '../types';
 import { generatePracticeQuestionsApi } from '../services/api';
 import { MathText } from './MathText';
 import { TikzPreview } from './TikzPreview';
+import { QuestionDiagram } from './QuestionDiagram';
 
 interface PracticeModalProps {
   knowledgeUnitName: string;
@@ -200,7 +201,9 @@ export const PracticeModal: React.FC<PracticeModalProps> = ({
                 illustration={currentQ.illustration}
                 questionText={currentQ.questionText}
                 tikzCode={currentQ.tikz_code}
+                diagramSvg={currentQ.diagramSvg}
               />
+              <QuestionDiagram svg={currentQ.diagramSvg} />
 
               {/* Options */}
               <div className="space-y-2">

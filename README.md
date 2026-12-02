@@ -28,7 +28,7 @@ Hiện chưa có đường dẫn demo trực tuyến được cấu hình trong 
 
 - **Tạo đề từ tài liệu:** tải lên PDF, DOCX hoặc TXT; hoặc nhập nội dung theo chủ đề.
 - **Tạo đề theo yêu cầu bằng AI:** mô tả chủ đề, ngôn ngữ, số câu, độ khó và dạng câu hỏi bằng ngôn ngữ tự nhiên; có thể yêu cầu câu hỏi tiếng Anh, Toán hoặc các môn khác.
-- **Câu hỏi Toán có hình:** khi yêu cầu đồ thị hàm số, biểu đồ hoặc hình học để vận dụng, AI được hướng dẫn tạo mã TikZ cho ít nhất một câu ứng dụng và cho các câu cần đọc hình để trả lời. Hình được dựng trong giao diện làm bài, xem lại và khi xuất LaTeX.
+- **Hình minh họa câu hỏi:** hỗ trợ hình học và đồ thị Toán, sơ đồ mạch điện/lực/quang học Vật lí, công thức cấu tạo và sơ đồ thí nghiệm Hóa học bằng SVG tự chứa; hình chỉ được tạo khi cần thiết, được làm sạch ở backend và có thể bấm để phóng to. Hỗ trợ TikZ/PGFPlots hiện có cho hình Toán và xuất LaTeX.
 - **Tạo câu hỏi có nguồn:** câu hỏi có thể kèm chương, mục, trang và đoạn văn bản làm căn cứ. Có chế độ chỉ chấp nhận câu hỏi ghép được với nội dung tài liệu.
 - **Tùy chỉnh đề:** chọn số câu, độ khó, chương và ma trận câu hỏi.
 - **Làm bài trực tuyến:** chọn đáp án, chuyển qua lại giữa các câu, đánh dấu câu cần xem lại và nộp bài.

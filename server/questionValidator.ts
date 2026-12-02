@@ -96,9 +96,14 @@ export function validateQuestion(
     // 8. Kiểm tra hình vẽ (Nếu AI hứa vẽ mà không vẽ, hoặc vẽ sai)
   if (q.illustration?.needsImage) {
     const tikz = q.illustration.tikzCode;
-    if (!tikz || tikz.trim().length < 10) {
-      issues.push('Câu hỏi yêu cầu hình ảnh nhưng AI không sinh mã TikZ.');
-    } else if (!tikz.includes('\\begin{tikzpicture}') || !tikz.includes('\\end{tikzpicture}')) {
+      const hasDiagramSvg = typeof q.diagramSvg === 'string' && q.diagramSvg.trim().length > 0;
+      if ((!tikz || tikz.trim().length < 10) && !hasDiagramSvg) {
+        issues.push('Câu hỏi yêu cầu hình ảnh nhưng chưa có mã SVG hoặc TikZ hợp lệ.');
+      } else if (
+        tikz &&
+        (!tikz.includes('\\begin{tikzpicture}') || !tikz.includes('\\end{tikzpicture}')) &&
+        !hasDiagramSvg
+      ) {
       issues.push('Mã TikZ không đúng cấu trúc (thiếu thẻ begin/end).');
     }
   }

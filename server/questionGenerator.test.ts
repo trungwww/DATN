@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DocumentChunk, DocumentSource } from '../src/types';
 import { generateExamWithAI, validateGeneratedQuestion } from './questionGenerator';
+import { validateQuestion } from './questionValidator';
 import { isValidCognitiveLevelDistribution } from '../src/utils/matrixUtils';
 
 test('cognitive distribution accepts only totals from 1 through 50', () => {
@@ -270,6 +271,38 @@ test('generated question validation rejects truncated answers, junk distractors,
     source_quote: 'Một nội dung không hề xuất hiện trong đoạn tài liệu này.',
   };
   assert.match(validateGeneratedQuestion(falseQuote, [chunk]).reason || '', /không nằm nguyên văn/);
+});
+
+test('question validation accepts an SVG illustration when TikZ is not present', () => {
+  const validation = validateQuestion({
+    id: 'question-svg',
+    questionText: 'Lực đàn hồi phụ thuộc vào độ biến dạng như thế nào?',
+    options: [
+      { key: 'A', text: 'Tỉ lệ thuận với độ biến dạng.' },
+      { key: 'B', text: 'Không phụ thuộc vào độ biến dạng.' },
+      { key: 'C', text: 'Tỉ lệ nghịch với độ biến dạng.' },
+      { key: 'D', text: 'Chỉ phụ thuộc vào khối lượng.' },
+    ],
+    correctAnswer: 'A',
+    explanation: 'Định luật Hooke cho biết lực đàn hồi tỉ lệ thuận với độ biến dạng.',
+    difficulty: 'medium',
+    topic: 'Lực đàn hồi',
+    source: {
+      documentId: 'doc-1',
+      documentName: 'Vật lí',
+      chapter: 'Chương 1',
+      section: '1.1 Lực đàn hồi',
+      page: 1,
+      sourceChunkId: 'chunk-1',
+      sourceText: 'Lực đàn hồi tỉ lệ thuận với độ biến dạng của vật.',
+      knowledgeUnit: 'Định luật Hooke',
+      generationReason: 'Kiểm tra mối liên hệ giữa lực đàn hồi và độ biến dạng.',
+    },
+    illustration: { needsImage: true },
+    diagramSvg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 250"/>',
+  });
+
+  assert.equal(validation.isValid, true);
 });
 
 test('grounding accepts copied content with a warning and allows short question and answer text', () => {

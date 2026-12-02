@@ -14,6 +14,7 @@ import {
 } from '../geminiClient';
 import { sanitizeTikzCode } from '../../src/utils/tikzValidation';
 import { findBestSourceChunk } from '../sourceMatcher';
+import { sanitizeDiagramSvg } from '../svgSanitizer';
 
 export function buildExactMatrixFromRequest(pkg: KnowledgePackage): ExamMatrix {
   const { difficulty, questionCount } = pkg.request;
@@ -88,6 +89,7 @@ interface RawGeneratedQuestionItem {
   generationReason?: string;
   sourceRefId?: string;
   tikz_code?: string | null;
+  diagramSvg?: string | null;
   illustration?: {
     needsImage?: boolean;
     imageType?: QuestionIllustration['imageType'];
@@ -212,6 +214,10 @@ function mapRawItemToQuestion(
   });
   const tikzCode =
     sanitizeTikzCode(item.tikz_code) || sanitizeTikzCode(item.illustration?.tikzCode);
+  const diagramSvg = sanitizeDiagramSvg(item.diagramSvg);
+  if (item.diagramSvg != null && !diagramSvg) {
+    console.warn(`[QuizAI][generate-questions] Loại SVG không hợp lệ ở câu ${idx + 1}.`);
+  }
   const chapter = matchedChunk?.chunk.chapterTitle || requestedChapter;
   const section = matchedChunk?.chunk.sectionTitle || requestedSection;
   const sectionSourceRefIds = getSectionSourceRefIds(pkg, chapter, section, kuName);
@@ -250,7 +256,8 @@ function mapRawItemToQuestion(
       retrievedAt: matchedWebSource?.retrievedAt,
     },
     tikz_code: tikzCode || null,
-    illustration: item.illustration?.needsImage || tikzCode
+    diagramSvg,
+    illustration: item.illustration?.needsImage || tikzCode || diagramSvg
       ? {
           needsImage: true,
           imageType: item.illustration?.imageType || 'diagram',
@@ -327,8 +334,12 @@ Phân bổ theo từng chương: ${JSON.stringify(
 
   const userRequest = pkg.request.rawPrompt.trim();
   const hasExplicitDiagramRequest =
-    /(?:đồ\s*thị|biểu\s*đồ|hình\s*học|hình\s*vẽ|sơ\s*đồ|đồ\s*họa)/iu.test(userRequest) ||
-    /\b(?:graph|chart|plot|diagram|geometry|geometric)\b/iu.test(userRequest);
+    /(?:đồ\s*thị|biểu\s*đồ|hình\s*học|hình\s*vẽ|sơ\s*đồ|đồ\s*họa|mạch\s*điện|cơ\s*học|quang\s*học|công\s*thức\s*cấu\s*tạo|cấu\s*trúc\s*phân\s*tử|sơ\s*đồ\s*thí\s*nghiệm)/iu.test(
+      userRequest
+    ) ||
+    /\b(?:graph|chart|plot|diagram|geometry|geometric|circuit|mechanics|optics|force diagram|molecular structure|chemical structure|experiment schematic)\b/iu.test(
+      userRequest
+    );
   const requiresApplication =
     hasExplicitDiagramRequest ||
     (options.targetSlots
@@ -352,7 +363,11 @@ QUY TẮC BẮT BUỘC:
 7. Trường "sourceText" phải là đoạn nội dung nguyên văn (ít nhất 25 ký tự) trích trực tiếp từ tài liệu học tập làm căn cứ tạo câu hỏi.
 8. Trường "generationReason" phải giải thích ngắn gọn câu hỏi này kiểm tra đơn vị kiến thức nào và tại sao quan trọng (ít nhất 20 ký tự).
 9. Nếu bộ tài liệu có nguồn Web, trường "sourceRefId" phải là ID của nguồn được liệt kê ngay cạnh đơn vị kiến thức tương ứng; không chọn nguồn khác mục chỉ để điền ID.
-10. Với biểu thức toán học, dùng LaTeX inline dạng $...$ khi phù hợp. Nếu câu hỏi liên quan đến đồ thị hàm số, hình học phẳng hoặc hình không gian, tạo trường "tikz_code" có mã hình phù hợp. ${hasExplicitDiagramRequest ? 'Người dùng yêu cầu có biểu đồ/hình để vận dụng: bắt buộc tạo ít nhất một câu vận dụng có hình; mọi câu cần đọc hình để trả lời phải có tikz_code khác null.' : 'Nếu người dùng không yêu cầu hình, chỉ tạo hình khi nó thực sự giúp giải câu hỏi.'} Mã phải nằm trong môi trường \\begin{tikzpicture} ... \\end{tikzpicture}; chỉ dùng lệnh draw, fill, node, coordinate, path, addplot và môi trường axis/scope. Trục đồ thị phải có nhãn và dữ liệu trong hình phải khớp chính xác với đề bài. Không dùng lệnh đọc/ghi tệp, định nghĩa macro hay lệnh hệ thống. Nếu câu hỏi không cần hình, đặt "tikz_code": null.
+10. Với biểu thức toán học, dùng LaTeX inline dạng $...$ khi phù hợp. "tikz_code" chỉ để tương thích chức năng xuất LaTeX, không thay thế "diagramSvg". Mọi câu hỏi có đề cập hình vẽ hoặc cần hình để hiểu/trả lời phải có diagramSvg hợp lệ; câu lý thuyết thuần túy không cần hình phải đặt diagramSvg: null. ${
+    hasExplicitDiagramRequest
+      ? 'Người dùng yêu cầu hình minh họa: bắt buộc tạo ít nhất một câu vận dụng có hình; mọi câu cần đọc hình để trả lời phải có diagramSvg không null (chỉ có tikz_code là chưa đủ).'
+      : 'Chỉ để diagramSvg null với câu lý thuyết không cần hình; không được bỏ hình ở câu hỏi yêu cầu quan sát hoặc suy luận không gian.'
+  } Chỉ dùng dữ kiện có trong câu hỏi và tài liệu, không tự thêm điểm, quan hệ, kích thước hay giả thiết làm thay đổi đáp án. Với khối đa diện (lăng trụ, hình chóp, tứ diện), vẽ phối cảnh 3D, ghi đúng tên các đỉnh xuất hiện trong đề, thể hiện cạnh đáy và cạnh bên. Với khối tròn xoay (nón, trụ, cầu), vẽ phối cảnh 3D hoặc mặt cắt trục phù hợp; ghi r, h, l, O, R khi đại lượng đó có liên quan và được xác định trong câu hỏi. Với bài Oxyz, vẽ các trục Oxyz và biểu diễn đúng các điểm, vectơ, mặt phẳng hoặc đường thẳng được nêu. Nếu đề không đủ dữ kiện để vẽ chính xác, không được bịa hình; đặt diagramSvg: null và không yêu cầu người học suy luận từ hình. SVG phải hoàn chỉnh tự chứa dạng <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 250">...</svg>, nền trong suốt, nét stroke="#1e293b" stroke-width="2", chú thích bằng thẻ <text> cỡ 14px-16px, không chồng nét và không vượt viewBox. Không dùng thẻ image, tài nguyên/liên kết ngoài, script, style hoặc animation; chỉ dùng phần tử SVG đơn giản (path, line, circle, rect, ellipse, polygon, polyline, text, g, defs, marker, gradient, stop). Không thay đổi dữ kiện chuyên môn so với câu hỏi và tài liệu.
 11. ${
     requiresApplication
       ? 'Với câu Thông hiểu/Vận dụng, không hỏi định nghĩa suông. Hãy tạo câu yêu cầu tính toán hoặc phân tích tình huống cụ thể; riêng Toán có thể cho hàm số cụ thể (ví dụ y = x^3 - 3x + 2) để hỏi cực trị, tọa độ điểm uốn hoặc đồ thị. Chỉ dùng dữ kiện phù hợp với kiến thức đã xác nhận.'
@@ -378,7 +393,7 @@ YÊU CẦU SỐ LƯỢNG VÀ ĐỘ KHÓ:
 ${slotSpecText}
 ${excludeBlock}
 
-Trả về JSON array gồm đúng ${count} phần tử theo schema. Mỗi phần tử phải có các trường "question", "options" (đúng 4 phần tử), "correct_answer" (khóa A, B, C hoặc D), "explanation" và "tikz_code" (string hoặc null), cùng metadata nguồn theo schema.`;
+Trả về JSON array gồm đúng ${count} phần tử theo schema. Mỗi phần tử phải có các trường "question", "options" (đúng 4 phần tử), "correct_answer" (khóa A, B, C hoặc D), "explanation", "tikz_code" và "diagramSvg" (mỗi trường hình là string hoặc null), cùng metadata nguồn theo schema.`;
 
   const rawItems = await callGeminiWithRetry<RawGeneratedQuestionItem[]>({
     step: options.targetSlots ? 'repair-questions' : 'generate-questions',
@@ -422,6 +437,7 @@ Trả về JSON array gồm đúng ${count} phần tử theo schema. Mỗi phầ
                 generationReason: { type: Type.STRING },
                 sourceRefId: { type: Type.STRING },
                 tikz_code: { type: Type.STRING, nullable: true },
+                diagramSvg: { type: Type.STRING, nullable: true },
                 illustration: {
                   type: Type.OBJECT,
                   properties: {
@@ -439,6 +455,7 @@ Trả về JSON array gồm đúng ${count} phần tử theo schema. Mỗi phầ
                 'correct_answer',
                 'explanation',
                 'tikz_code',
+                'diagramSvg',
                 'difficulty',
                 'topic',
                 'chapter',
@@ -475,9 +492,12 @@ Trả về JSON array gồm đúng ${count} phần tử theo schema. Mỗi phầ
   });
 
   const questions = rawItems.map((item, idx) => mapRawItemToQuestion(item, idx, pkg));
-  if (hasExplicitDiagramRequest && !questions.some((question) => question.tikz_code)) {
+  if (
+    hasExplicitDiagramRequest &&
+    !questions.some((question) => question.diagramSvg)
+  ) {
     console.warn(
-      '[QuizAI][generate-questions] Người dùng yêu cầu biểu đồ/hình minh họa nhưng mô hình không trả về mã TikZ hợp lệ.'
+      '[QuizAI][generate-questions] Người dùng yêu cầu biểu đồ/hình minh họa nhưng mô hình không trả về diagramSvg hợp lệ.'
     );
   }
   return questions;

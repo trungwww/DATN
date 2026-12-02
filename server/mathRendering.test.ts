@@ -3,7 +3,11 @@ import test from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MathText } from '../src/components/MathText';
-import { getMathIllustrationFallback } from '../src/utils/mathIllustrations';
+import { QuestionDiagram } from '../src/components/QuestionDiagram';
+import {
+  getMathIllustrationFallback,
+  getQuestionIllustration,
+} from '../src/utils/mathIllustrations';
 import { normalizeQuizTitle } from '../src/utils/quizTitle';
 import { sanitizeTikzCode } from '../src/utils/tikzValidation';
 
@@ -21,18 +25,37 @@ test('renders inline math instead of leaving LaTeX delimiters visible', () => {
   assert.doesNotMatch(markup, /\$I/);
 });
 
-test('provides safe illustrative diagrams for prism and pyramid questions', () => {
+test('renders SVG fallbacks for prism and pyramid questions without requiring TikZ', () => {
   const questions = [
     'Tính thể tích khối lăng trụ.',
-    'Tính thể tích khối chóp.',
+    'Cho hình chóp S.ABC có đáy ABC là tam giác đều. Tính thể tích.',
+    'Cho hình chóp S.ABCD có đáy ABCD là hình vuông. Tính thể tích.',
   ];
 
   for (const question of questions) {
     const illustration = getMathIllustrationFallback(question);
     assert.ok(illustration?.needsImage);
-    assert.ok(sanitizeTikzCode(illustration.tikzCode));
+    assert.match(illustration.diagramSvg ?? '', /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+    assert.equal(illustration.tikzCode, undefined);
   }
 
+  const triangularPyramid = getMathIllustrationFallback(questions[1]);
+  assert.match(triangularPyramid?.diagramSvg ?? '', />C</);
+  assert.doesNotMatch(triangularPyramid?.diagramSvg ?? '', />D</);
+
+  const selectedIllustration = getQuestionIllustration(
+    { needsImage: true, tikzCode: String.raw`\draw (0,0)--(1,1);` },
+    questions[1]
+  );
+  assert.equal(selectedIllustration?.diagramSvg, triangularPyramid?.diagramSvg);
+  assert.equal(selectedIllustration?.tikzCode, undefined);
+  const diagramMarkup = renderToStaticMarkup(
+    React.createElement(QuestionDiagram, { svg: selectedIllustration?.diagramSvg })
+  );
+  assert.match(diagramMarkup, /data:image\/svg\+xml/);
+
+  const existingSvg = { needsImage: true, diagramSvg: '<svg/>' };
+  assert.equal(getQuestionIllustration(existingSvg, questions[1]), existingSvg);
   assert.equal(getMathIllustrationFallback('Tính tích phân xác định.'), undefined);
 });
 

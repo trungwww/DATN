@@ -197,6 +197,7 @@ export interface QuestionIllustration {
   needsImage: boolean;
   imagePrompt?: string;
   tikzCode?: string;
+  diagramSvg?: string | null;
   imageUrl?: string;
   imageType?: 'diagram' | 'chart' | 'schema' | 'flowchart' | 'table';
   caption?: string;
@@ -216,6 +217,7 @@ export interface Question {
   validation: QuestionValidation;
   sourceQuote?: string;
   tikz_code?: string | null;
+  diagramSvg?: string | null;
   illustration?: QuestionIllustration;
   userReport?: {
     reason: string;
