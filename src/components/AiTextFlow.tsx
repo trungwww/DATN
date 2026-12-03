@@ -11,6 +11,11 @@ import {
   generateFromKnowledgeStreamApi,
   parseAiRequestApi,
 } from '../services/api';
+import {
+  appendKnowledgeArea,
+  normalizeKnowledgeAreas,
+  removeKnowledgeAreaAt,
+} from '../utils/knowledgeAreas';
 
 interface AiTextFlowProps {
   onQuizCreated: (quizSet: QuizSet) => void;
@@ -144,28 +149,48 @@ export const AiTextFlow: React.FC<AiTextFlowProps> = ({ onQuizCreated }) => {
   };
 
   const handleAddKnowledgeArea = () => {
-    if (!parsedRequest || !newAreaInput.trim()) return;
-    const trimmed = newAreaInput.trim();
-    if (!parsedRequest.knowledgeAreas.includes(trimmed)) {
-      setParsedRequest({
-        ...parsedRequest,
-        knowledgeAreas: [...parsedRequest.knowledgeAreas, trimmed],
-      });
-    }
+    if (!parsedRequest) return;
+    const nextAreas = appendKnowledgeArea(parsedRequest.knowledgeAreas, newAreaInput);
+    if (nextAreas === parsedRequest.knowledgeAreas) return;
+    setParsedRequest({
+      ...parsedRequest,
+      knowledgeAreas: nextAreas,
+      focusChapters: nextAreas,
+    });
     setNewAreaInput('');
   };
 
-  const handleRemoveKnowledgeArea = (area: string) => {
-    if (!parsedRequest || parsedRequest.knowledgeAreas.length <= 1) return;
+  const handleUpdateKnowledgeArea = (index: number, value: string) => {
+    if (!parsedRequest) return;
+    const nextAreas = [...parsedRequest.knowledgeAreas];
+    nextAreas[index] = value;
     setParsedRequest({
       ...parsedRequest,
-      knowledgeAreas: parsedRequest.knowledgeAreas.filter((a) => a !== area),
+      knowledgeAreas: nextAreas,
+      focusChapters: nextAreas,
+    });
+  };
+
+  const handleRemoveKnowledgeArea = (index: number) => {
+    if (!parsedRequest) return;
+    const nextAreas = removeKnowledgeAreaAt(parsedRequest.knowledgeAreas, index);
+    if (nextAreas === parsedRequest.knowledgeAreas) return;
+    setParsedRequest({
+      ...parsedRequest,
+      knowledgeAreas: nextAreas,
+      focusChapters: nextAreas,
     });
   };
 
   // Action: Step 2 -> Step 3 -> Step 4 (Build knowledge content)
   const handleBuildKnowledge = async () => {
     if (!parsedRequest) return;
+    const knowledgeAreas = normalizeKnowledgeAreas(parsedRequest.knowledgeAreas);
+    if (knowledgeAreas.length === 0) {
+      setStepError('Vui lòng giữ lại hoặc thêm ít nhất một mảng kiến thức.');
+      return;
+    }
+
     const diffSum =
       parsedRequest.difficulty.easy +
       parsedRequest.difficulty.medium +
@@ -177,6 +202,11 @@ export const AiTextFlow: React.FC<AiTextFlowProps> = ({ onQuizCreated }) => {
       return;
     }
 
+    const requestToBuild = {
+      ...parsedRequest,
+      knowledgeAreas,
+      focusChapters: knowledgeAreas,
+    };
     setStepError(null);
     setBuildError(null);
     setBuildLogs([
@@ -190,7 +220,7 @@ export const AiTextFlow: React.FC<AiTextFlowProps> = ({ onQuizCreated }) => {
     setStep('building-knowledge');
 
     try {
-      const pkg = await buildKnowledgeStreamApi(parsedRequest, (event) => {
+      const pkg = await buildKnowledgeStreamApi(requestToBuild, (event) => {
         setBuildLogs((prev) => [...prev, event]);
       });
       setKnowledgePkg(pkg);
@@ -625,18 +655,16 @@ export const AiTextFlow: React.FC<AiTextFlowProps> = ({ onQuizCreated }) => {
                   <input
                     type="text"
                     value={area}
-                    onChange={(e) => {
-                      const next = [...parsedRequest.knowledgeAreas];
-                      next[idx] = e.target.value;
-                      setParsedRequest({ ...parsedRequest, knowledgeAreas: next });
-                    }}
+                    onChange={(e) => handleUpdateKnowledgeArea(idx, e.target.value)}
+                    aria-label={`Mảng kiến thức ${idx + 1}`}
                     className="flex-1 text-xs sm:text-sm text-slate-800 focus:outline-hidden"
                   />
                   {parsedRequest.knowledgeAreas.length > 1 && (
                     <button
                       type="button"
-                      onClick={() => handleRemoveKnowledgeArea(area)}
+                      onClick={() => handleRemoveKnowledgeArea(idx)}
                       className="text-slate-400 hover:text-rose-600 p-1"
+                      aria-label={`Xóa mảng kiến thức ${idx + 1}`}
                       title="Xóa mảng kiến thức này"
                     >
                       <span className="material-symbols-outlined text-[16px]">
@@ -653,13 +681,20 @@ export const AiTextFlow: React.FC<AiTextFlowProps> = ({ onQuizCreated }) => {
                 type="text"
                 value={newAreaInput}
                 onChange={(e) => setNewAreaInput(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddKnowledgeArea())}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddKnowledgeArea();
+                  }
+                }}
+                aria-label="Thêm mảng kiến thức"
                 placeholder="Thêm chương hoặc mảng kiến thức bổ sung..."
                 className="flex-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-indigo-600 focus:bg-white"
               />
               <button
                 type="button"
                 onClick={handleAddKnowledgeArea}
+                aria-label="Thêm mục"
                 className="px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold whitespace-nowrap"
               >
                 + Thêm mục

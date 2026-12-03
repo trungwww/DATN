@@ -398,7 +398,7 @@ Trả về JSON array gồm đúng ${count} phần tử theo schema. Mỗi phầ
   const rawItems = await callGeminiWithRetry<RawGeneratedQuestionItem[]>({
     step: options.targetSlots ? 'repair-questions' : 'generate-questions',
     timeoutMs: 75000,
-    maxRetries: 2,
+    maxRetries: 3,
     fn: (ai, model) =>
       ai.models.generateContent({
         model,

@@ -161,6 +161,35 @@ function parseRetryAfterMs(msg: string): number | undefined {
   return undefined;
 }
 
+function parseProviderError(msg: string): any | undefined {
+  const firstBrace = msg.indexOf('{');
+  const lastBrace = msg.lastIndexOf('}');
+  if (firstBrace < 0 || lastBrace <= firstBrace) return undefined;
+  try {
+    return JSON.parse(msg.slice(firstBrace, lastBrace + 1));
+  } catch {
+    return undefined;
+  }
+}
+
+function parseProviderDurationMs(value: unknown): number | undefined {
+  if (typeof value !== 'string') return undefined;
+  const matches = [...value.matchAll(/([\d.]+)\s*(ms|s|m|h)/gi)];
+  if (matches.length === 0) return undefined;
+
+  const multipliers: Record<string, number> = { ms: 1, s: 1000, m: 60_000, h: 3_600_000 };
+  const totalMs = matches.reduce(
+    (total, match) => total + Number(match[1]) * multipliers[match[2].toLowerCase()],
+    0
+  );
+  return Number.isFinite(totalMs) && totalMs > 0 ? Math.ceil(totalMs) : undefined;
+}
+
+function formatRetryDelay(ms: number): string {
+  if (ms >= 60_000) return `khoảng ${Math.ceil(ms / 60_000)} phút`;
+  return `khoảng ${Math.ceil(ms / 1000)} giây`;
+}
+
 function classifyProviderError(err: any, step: string): AiServiceError {
   if (err instanceof AiServiceError) {
     return err;
@@ -169,16 +198,46 @@ function classifyProviderError(err: any, step: string): AiServiceError {
   const msg = String(err?.message || err || 'Lỗi không xác định từ dịch vụ AI');
   const status = Number(err?.status || err?.statusCode || 0);
   const lower = msg.toLowerCase();
+  const providerError = parseProviderError(msg)?.error;
+  const providerDetails: any[] = Array.isArray(providerError?.details)
+    ? providerError.details
+    : [];
 
   if (status === 429 || lower.includes('429') || lower.includes('resource_exhausted') || lower.includes('quota')) {
+    const errorInfo = providerDetails.find((detail) =>
+      String(detail?.['@type'] || '').endsWith('google.rpc.ErrorInfo')
+    );
+    const retryInfo = providerDetails.find((detail) =>
+      String(detail?.['@type'] || '').endsWith('google.rpc.RetryInfo')
+    );
+    const quotaFailure = providerDetails.find((detail) =>
+      String(detail?.['@type'] || '').endsWith('google.rpc.QuotaFailure')
+    );
+    const dailyQuotaExhausted = Array.isArray(quotaFailure?.violations) &&
+      quotaFailure.violations.some((violation: any) =>
+        /per.?day|per.?month|daily|monthly/i.test(String(violation?.quotaId || ''))
+      );
+    const quotaExhausted =
+      errorInfo?.reason === 'QUOTA_EXHAUSTED' || dailyQuotaExhausted;
+    const quotaResetMs =
+      parseProviderDurationMs(errorInfo?.metadata?.quotaResetDelay) ||
+      (quotaExhausted ? parseProviderDurationMs(retryInfo?.retryDelay) : undefined);
+    const retryAfterMs =
+      quotaResetMs ||
+      parseProviderDurationMs(retryInfo?.retryDelay) ||
+      parseRetryAfterMs(msg);
+    const userMessage = quotaExhausted
+      ? `Quota của model Gemini đã hết${quotaResetMs ? `, dự kiến reset sau ${formatRetryDelay(quotaResetMs)}` : ''}. Hãy kiểm tra Rate limits trong Google AI Studio.`
+      : 'Gemini đang giới hạn yêu cầu (HTTP 429). Hãy kiểm tra Rate limits trong Google AI Studio hoặc chờ quota được cấp lại.';
+
     return new AiServiceError(
-      'Hệ thống AI đang quá tải hoặc vượt giới hạn tần suất (HTTP 429). Vui lòng thử lại sau ít giây.',
+      userMessage,
       {
         statusCode: 429,
-        code: 'RATE_LIMITED',
+        code: quotaExhausted ? 'QUOTA_EXHAUSTED' : 'RATE_LIMITED',
         step,
         retryable: true,
-        retryAfterMs: parseRetryAfterMs(msg),
+        retryAfterMs,
       }
     );
   }
@@ -249,7 +308,10 @@ export async function callGeminiWithRetry<T = GenerateContentResponse>(options: 
   const {
     step,
     timeoutMs = 45000,
-    maxRetries = 2,
+    // Gemini can briefly return 429/503 while a model is rate limited or
+    // overloaded. Respect the provider retry delay and allow another attempt
+    // after switching to the fallback model.
+    maxRetries = 3,
     primaryModel = AI_MODEL,
     fallbackModel = FALLBACK_AI_MODEL,
     fn,
@@ -259,6 +321,8 @@ export async function callGeminiWithRetry<T = GenerateContentResponse>(options: 
 
   let lastError: AiServiceError | null = null;
   let currentModel = primaryModel;
+  const modelErrors = new Map<string, AiServiceError>();
+  const exhaustedModels = new Set<string>();
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     await waitForGeminiRequestSlot();
@@ -280,26 +344,72 @@ export async function callGeminiWithRetry<T = GenerateContentResponse>(options: 
     } catch (err: any) {
       const classified = classifyProviderError(err, step);
       lastError = classified;
+      modelErrors.set(currentModel, classified);
+      if (classified.code === 'QUOTA_EXHAUSTED') {
+        exhaustedModels.add(currentModel);
+      }
       const rawSnippet = String(err?.message || '').slice(0, 240);
       console.warn(
         `[QuizAI][${step}] Attempt ${attempt + 1} (${currentModel}) failed (${classified.code}, HTTP ${classified.statusCode}): ${rawSnippet || classified.message}`
       );
 
-      if (!classified.retryable || attempt >= maxRetries) {
-        throw classified;
-      }
-
       const shouldSwitchModel =
         Boolean(fallbackModel) &&
         currentModel !== fallbackModel &&
-        (classified.code === 'RATE_LIMITED' ||
+        !exhaustedModels.has(fallbackModel!) &&
+        (classified.code === 'QUOTA_EXHAUSTED' ||
+          classified.code === 'RATE_LIMITED' ||
           classified.code === 'SERVICE_UNAVAILABLE' ||
           classified.code === 'MODEL_NOT_FOUND' ||
           classified.code === 'TIMEOUT');
 
+      // Avoid spending the provider's cooldown retrying a model already returning 429.
+      if (
+        shouldSwitchModel &&
+        attempt < maxRetries &&
+        ['QUOTA_EXHAUSTED', 'RATE_LIMITED', 'SERVICE_UNAVAILABLE', 'MODEL_NOT_FOUND'].includes(
+          classified.code
+        )
+      ) {
+        console.log(
+          `[QuizAI][${step}] Switching model from ${currentModel} to fallback ${fallbackModel} after ${classified.code}...`
+        );
+        currentModel = fallbackModel!;
+        continue;
+      }
+
+      const primaryModelError = modelErrors.get(primaryModel);
+      if (
+        classified.code === 'QUOTA_EXHAUSTED' &&
+        currentModel === fallbackModel &&
+        primaryModelError?.retryable &&
+        primaryModelError.code !== 'QUOTA_EXHAUSTED' &&
+        attempt < maxRetries
+      ) {
+        const retryDelayMs = Math.min(
+          120000,
+          Math.max(
+            3000 * Math.pow(2, attempt),
+            primaryModelError.retryAfterMs || 0
+          )
+        );
+        console.log(
+          `[QuizAI][${step}] Fallback model quota exhausted; retrying ${primaryModel} after ${retryDelayMs}ms...`
+        );
+        await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+        currentModel = primaryModel;
+        continue;
+      }
+
+      if (!classified.retryable || attempt >= maxRetries || classified.code === 'QUOTA_EXHAUSTED') {
+        throw classified;
+      }
+
       const exponentialBackoffMs = Math.min(12000, 3000 * Math.pow(2, attempt));
+      // Do not retry sooner than Gemini's suggested delay. Capping this at
+      // 15 seconds can repeatedly hit the same active rate limit.
       const backoffMs = Math.min(
-        15000,
+        120000,
         Math.max(exponentialBackoffMs, classified.retryAfterMs || 0)
       );
       await new Promise((resolve) => setTimeout(resolve, backoffMs));

@@ -63,6 +63,7 @@ import {
   getCognitiveQuestionCount,
   isValidCognitiveLevelDistribution,
 } from './src/utils/matrixUtils';
+import { normalizeKnowledgeAreas } from './src/utils/knowledgeAreas';
 
 dotenv.config();
 
@@ -701,6 +702,21 @@ async function startServer() {
       return;
     }
 
+    const knowledgeAreas = normalizeKnowledgeAreas(parsedRequest.knowledgeAreas);
+    if (knowledgeAreas.length === 0) {
+      res.status(400).json({
+        error: 'Vui lòng cung cấp ít nhất một mảng kiến thức.',
+        code: 'INVALID_KNOWLEDGE_AREAS',
+        step: 'build-knowledge',
+      });
+      return;
+    }
+    const buildRequest = {
+      ...parsedRequest,
+      knowledgeAreas,
+      focusChapters: knowledgeAreas,
+    };
+
     if (wantsStream) {
       res.setHeader('Content-Type', 'text/event-stream');
       res.setHeader('Cache-Control', 'no-cache');
@@ -712,7 +728,7 @@ async function startServer() {
       };
 
       try {
-        const pkg = await buildKnowledgeContent(parsedRequest, (stepEvent) => {
+        const pkg = await buildKnowledgeContent(buildRequest, (stepEvent) => {
           sendEvent('progress', stepEvent);
         });
         sendEvent('result', pkg);
@@ -732,7 +748,7 @@ async function startServer() {
     }
 
     try {
-      const pkg = await buildKnowledgeContent(parsedRequest);
+      const pkg = await buildKnowledgeContent(buildRequest);
       res.json(pkg);
     } catch (err: any) {
       const status = err instanceof AiServiceError ? err.statusCode : 500;
