@@ -5,22 +5,15 @@ import {
   QuizOption,
   QuizSet,
 } from '../../src/types';
+import {
+  SAMPLE_GRADES,
+  SAMPLE_SUBJECTS,
+  SampleGrade,
+  SampleSubject,
+} from '../../src/utils/sampleQuizCatalog';
 
-export const SAMPLE_SUBJECTS = [
-  'Toán',
-  'Lí',
-  'Hóa',
-  'Văn',
-  'Sinh',
-  'Sử',
-  'Địa',
-  'GDCD',
-] as const;
-
-export type SampleSubject = (typeof SAMPLE_SUBJECTS)[number];
-
-export const SAMPLE_GRADES = ['Lớp 10', 'Lớp 11', 'Lớp 12'] as const;
-export type SampleGrade = (typeof SAMPLE_GRADES)[number];
+export { SAMPLE_GRADES, SAMPLE_SUBJECTS };
+export type { SampleGrade, SampleSubject };
 
 export const SAMPLE_SETS_PER_PAIR = 5;
 
@@ -32,7 +25,7 @@ const SUBJECT_SLUGS: Record<SampleSubject, string> = {
   Sinh: 'sinh',
   Sử: 'su',
   Địa: 'dia',
-  GDCD: 'gdcd',
+  'Tiếng Anh': 'tieng-anh',
 };
 
 const GRADE_NUMBERS: Record<SampleGrade, string> = {

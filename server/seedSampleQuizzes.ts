@@ -1,5 +1,6 @@
 import { QuizSet } from '../src/types';
 import { generateHumanitiesQuestions } from './samples/humanitiesBank';
+import { generateEnglishQuestions } from './samples/englishBank';
 import { generateStemQuestions } from './samples/stemBank';
 import {
   buildSampleQuizSet,
@@ -18,6 +19,9 @@ function generateQuestionsForPair(
 ) {
   if (subject === 'Toán' || subject === 'Lí' || subject === 'Hóa' || subject === 'Sinh') {
     return generateStemQuestions(subject, grade, setNumber);
+  }
+  if (subject === 'Tiếng Anh') {
+    return generateEnglishQuestions(grade, setNumber);
   }
   return generateHumanitiesQuestions(subject, grade, setNumber);
 }

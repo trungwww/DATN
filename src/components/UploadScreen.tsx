@@ -20,7 +20,6 @@ import {
 } from '../utils/matrixUtils';
 import { extractDocumentApi, processDocumentApi } from '../services/api';
 import { AiTextFlow } from './AiTextFlow';
-import { SampleQuizzesTab } from './SampleQuizzesTab';
 
 interface UploadScreenProps {
   onStartGenerate: (config: {
@@ -40,11 +39,7 @@ interface UploadScreenProps {
   onSelectRecentQuiz: (quiz: QuizSet) => void;
   onRegisterDocument?: (doc: DocumentSource | SampleDocument) => void;
   onQuizCreated?: (quiz: QuizSet) => void;
-  onStartSampleQuiz?: (quizId: string) => void;
-  initialTab?: 'upload' | 'text' | 'samples';
-  sampleSubject?: string;
-  sampleGrade?: string;
-  onSampleSelectionChange?: (subject: string, grade: string) => void;
+  initialTab?: 'upload' | 'text';
 }
 
 const COGNITIVE_LEVEL_FIELDS: {
@@ -62,13 +57,9 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   onSelectRecentQuiz,
   onRegisterDocument,
   onQuizCreated,
-  onStartSampleQuiz,
   initialTab = 'upload',
-  sampleSubject = 'Toán',
-  sampleGrade = 'Lớp 12',
-  onSampleSelectionChange,
 }) => {
-  const [activeTab, setActiveTab] = useState<'upload' | 'text' | 'samples'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'upload' | 'text'>(initialTab);
   useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab]);
@@ -104,9 +95,9 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   const [quizStyle, setQuizStyle] = useState<QuizStyle>('standard');
   const [scopeChapterId, setScopeChapterId] = useState<string>('all');
   const [strictSourceOnly, setStrictSourceOnly] = useState<boolean>(true);
-  const [subject, setSubject] = useState('Khác');
-  const [grade, setGrade] = useState('Chưa phân loại');
-  const [sharePublicly, setSharePublicly] = useState(false);
+  const subject = 'Khác';
+  const grade = 'Chưa phân loại';
+  const sharePublicly = false;
   const [isMatrixModalOpen, setIsMatrixModalOpen] = useState<boolean>(false);
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [isExtracting, setIsExtracting] = useState<boolean>(false);
@@ -462,22 +453,6 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
               <span className="material-symbols-outlined text-[20px]">auto_awesome</span>
               <span>Tạo đề từ yêu cầu AI</span>
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('samples');
-                setExtractionError(null);
-              }}
-              id="tab-sample-quizzes"
-              className={`flex-1 sm:flex-none px-5 py-2.5 rounded-2xl flex items-center justify-center gap-2 transition-all whitespace-nowrap cursor-pointer ${
-                activeTab === 'samples'
-                  ? 'bg-gradient-to-r from-[#0f766e] to-[#15803d] text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white'
-              }`}
-            >
-              <span className="material-symbols-outlined text-[20px]">library_books</span>
-              <span>Các mẫu đề bạn có thể thử</span>
-            </button>
           </div>
 
         {/* Extraction Error Banner */}
@@ -501,57 +476,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
         {/* Input Content Area */}
         <div className="p-6 sm:p-8 space-y-6">
-          {activeTab !== 'samples' && (
-          <section className="grid gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
-            <label className="space-y-1.5 text-xs font-semibold text-slate-600">
-              Môn học
-              <select
-                value={subject}
-                onChange={(event) => setSubject(event.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800"
-              >
-                {['Toán', 'Vật lí', 'Hóa học', 'Sinh học', 'Tin học', 'Tiếng Anh', 'Ngữ văn', 'Khác'].map((value) => (
-                  <option key={value}>{value}</option>
-                ))}
-              </select>
-            </label>
-            <label className="space-y-1.5 text-xs font-semibold text-slate-600">
-              Lớp / cấp độ
-              <select
-                value={grade}
-                onChange={(event) => setGrade(event.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800"
-              >
-                {['Chưa phân loại', 'Lớp 10', 'Lớp 11', 'Lớp 12', 'Đại học', 'Cao đẳng', 'Khác'].map((value) => (
-                  <option key={value}>{value}</option>
-                ))}
-              </select>
-            </label>
-            <label className="flex items-start gap-3 rounded-xl border border-emerald-100 bg-white p-3 text-sm sm:col-span-2">
-              <input
-                type="checkbox"
-                checked={sharePublicly}
-                onChange={(event) => setSharePublicly(event.target.checked)}
-                className="mt-0.5 h-4 w-4 accent-emerald-700"
-              />
-              <span>
-                <span className="block font-bold text-slate-800">Chia sẻ lên Kho đề công khai</span>
-                <span className="mt-0.5 block text-xs font-normal text-slate-500">
-                  Mặc định tắt. Khi bật, mọi người có thể tìm và làm đề này.
-                </span>
-              </span>
-            </label>
-          </section>
-          )}
-
-          {activeTab === 'samples' ? (
-            <SampleQuizzesTab
-              onStartSampleQuiz={(quizId) => onStartSampleQuiz?.(quizId)}
-              initialSubject={sampleSubject}
-              initialGrade={sampleGrade}
-              onSelectionChange={onSampleSelectionChange}
-            />
-          ) : activeTab === 'upload' ? (
+          {activeTab === 'upload' ? (
             <div className="space-y-4">
               {/* Dropzone */}
               <div

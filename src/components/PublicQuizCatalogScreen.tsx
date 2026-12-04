@@ -1,17 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { PublicQuizSummary } from '../types';
 import { listPublicQuizzesApi } from '../services/api';
-
-const SUBJECTS = ['Toán', 'Vật lí', 'Hóa học', 'Sinh học', 'Tin học', 'Tiếng Anh', 'Ngữ văn', 'Khác'];
-const GRADES = [
-  'Lớp 10',
-  'Lớp 11',
-  'Lớp 12',
-  'Đại học',
-  'Cao đẳng',
-  'Khác',
-  'Chưa phân loại',
-];
+import { SAMPLE_GRADES, SAMPLE_SUBJECTS } from '../utils/sampleQuizCatalog';
 
 interface PublicQuizCatalogScreenProps {
   onStartQuiz: (quizId: string) => void;
@@ -85,7 +75,7 @@ export const PublicQuizCatalogScreen: React.FC<PublicQuizCatalogScreenProps> = (
             className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800"
           >
             <option value="">Tất cả môn học</option>
-            {SUBJECTS.map((item) => <option key={item}>{item}</option>)}
+            {SAMPLE_SUBJECTS.map((item) => <option key={item}>{item}</option>)}
           </select>
         </label>
         <label className="space-y-1.5 text-xs font-semibold text-slate-600">
@@ -96,7 +86,7 @@ export const PublicQuizCatalogScreen: React.FC<PublicQuizCatalogScreenProps> = (
             className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800"
           >
             <option value="">Tất cả lớp</option>
-            {GRADES.map((item) => <option key={item}>{item}</option>)}
+            {SAMPLE_GRADES.map((item) => <option key={item}>{item}</option>)}
           </select>
         </label>
         <label className="space-y-1.5 text-xs font-semibold text-slate-600">

@@ -71,10 +71,6 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<AccountUser | null>(null);
   const [guestAccess, setGuestAccess] = useState(false);
   const [activePublicQuiz, setActivePublicQuiz] = useState(false);
-  const [publicReturnScreen, setPublicReturnScreen] = useState<'upload' | 'public-quizzes'>('public-quizzes');
-  const [uploadInitialTab, setUploadInitialTab] = useState<'upload' | 'text' | 'samples'>('upload');
-  const [sampleSubject, setSampleSubject] = useState<string>('Toán');
-  const [sampleGrade, setSampleGrade] = useState<string>('Lớp 12');
   const [publicQuizLoading, setPublicQuizLoading] = useState(false);
   const [publicQuizError, setPublicQuizError] = useState<string | null>(null);
   const [isPublicSubmitting, setIsPublicSubmitting] = useState(false);
@@ -309,16 +305,9 @@ export default function App() {
     window.history.replaceState({}, '', '/');
   };
 
-  const handleStartPublicQuiz = async (
-    quizId: string,
-    returnScreen: 'upload' | 'public-quizzes' = 'public-quizzes'
-  ) => {
+  const handleStartPublicQuiz = async (quizId: string) => {
     setPublicQuizLoading(true);
     setPublicQuizError(null);
-    setPublicReturnScreen(returnScreen);
-    if (returnScreen === 'upload') {
-      setUploadInitialTab('samples');
-    }
     try {
       const quizSet = await getPublicQuizApi(quizId);
       setActiveQuizSet(quizSet);
@@ -584,14 +573,6 @@ export default function App() {
               setCurrentScreen('quiz-detail');
             }}
             onRegisterDocument={handleRegisterDocument}
-            onStartSampleQuiz={(quizId) => void handleStartPublicQuiz(quizId, 'upload')}
-            initialTab={uploadInitialTab}
-            sampleSubject={sampleSubject}
-            sampleGrade={sampleGrade}
-            onSampleSelectionChange={(subj, grd) => {
-              setSampleSubject(subj);
-              setSampleGrade(grd);
-            }}
             onQuizCreated={(quiz) => {
               void handleGenerationComplete(quiz);
               if (quiz.compiledKnowledgeText && quiz.chapters) {
@@ -649,7 +630,7 @@ export default function App() {
             onSubmitQuiz={handleSubmitQuiz}
             onExitQuiz={() =>
               activePublicQuiz
-                ? setCurrentScreen(publicReturnScreen)
+                ? setCurrentScreen('public-quizzes')
                 : activeAttemptType === 'review'
                 ? handleBackToHistory()
                 : setCurrentScreen('quiz-detail')
@@ -668,7 +649,7 @@ export default function App() {
             onRetakeQuiz={() => setCurrentScreen('quiz-taking')}
             onBackToHome={() =>
               activePublicQuiz
-                ? setCurrentScreen(publicReturnScreen)
+                ? setCurrentScreen('public-quizzes')
                 : activeAttemptType === 'review'
                 ? handleBackToHistory()
                 : setCurrentScreen('upload')

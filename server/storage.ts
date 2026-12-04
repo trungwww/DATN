@@ -28,6 +28,12 @@ import {
 } from '../src/types';
 import { withKnowledgeReviewStatus } from './aiText/knowledgeValidation';
 import { sanitizeQuizSetDiagrams } from './svgSanitizer';
+import {
+  getSampleGradeAliases,
+  getSampleSubjectAliases,
+  normalizeSampleGrade,
+  normalizeSampleSubject,
+} from '../src/utils/sampleQuizCatalog';
 
 const LEGACY_DB_FILE = path.join(process.cwd(), '.data', 'quizai-store.json');
 const LEGACY_MIGRATION_KEY = 'legacy_json_store_imported';
@@ -953,12 +959,14 @@ export async function listPublicQuizzes(filters: {
   const conditions = ['is_public = TRUE'];
   const params: string[] = [];
   if (filters.subject) {
-    conditions.push('subject = ?');
-    params.push(filters.subject);
+    const aliases = getSampleSubjectAliases(filters.subject);
+    conditions.push(`LOWER(subject) IN (${aliases.map(() => 'LOWER(?)').join(', ')})`);
+    params.push(...aliases);
   }
   if (filters.grade) {
-    conditions.push('grade = ?');
-    params.push(filters.grade);
+    const aliases = getSampleGradeAliases(filters.grade);
+    conditions.push(`LOWER(grade) IN (${aliases.map(() => 'LOWER(?)').join(', ')})`);
+    params.push(...aliases);
   }
   if (filters.search) {
     conditions.push('(JSON_UNQUOTE(JSON_EXTRACT(payload, "$.title")) LIKE ? OR subject LIKE ? OR grade LIKE ?)');
@@ -995,34 +1003,54 @@ export async function getPublicQuiz(id: string): Promise<QuizSet | null> {
 }
 
 export async function insertSampleQuizzesIfEmpty(quizzes: QuizSet[]): Promise<number> {
-  const [countRows] = await getPool().query<RowDataPacket[]>(
-    'SELECT COUNT(*) AS cnt FROM quizai_quizzes WHERE is_sample = TRUE'
-  );
-  if (Number(countRows[0]?.cnt || 0) > 0) {
-    return 0;
+  const quizzesByPair = new Map<string, QuizSet[]>();
+  for (const quiz of quizzes) {
+    const pair = `${normalizeSampleSubject(quiz.subject || '')}\u0000${normalizeSampleGrade(quiz.grade || '')}`;
+    const pairQuizzes = quizzesByPair.get(pair) || [];
+    pairQuizzes.push(quiz);
+    quizzesByPair.set(pair, pairQuizzes);
   }
 
   let inserted = 0;
   await withTransaction(async (connection) => {
-    for (const quiz of quizzes) {
-      const safeQuiz = sanitizeQuizSetDiagrams({
-        ...quiz,
-        isPublic: true,
-        isSample: true,
-      });
-      const [result] = await connection.execute<ResultSetHeader>(
-        `INSERT IGNORE INTO quizai_quizzes
-           (id, user_id, knowledge_package_id, created_at, payload, subject, grade, is_public, is_sample, attempt_count)
-         VALUES (?, NULL, NULL, ?, ?, ?, ?, TRUE, TRUE, 0)`,
-        [
-          safeQuiz.id,
-          safeQuiz.createdAt,
-          JSON.stringify(safeQuiz),
-          safeQuiz.subject?.trim() || 'Khác',
-          safeQuiz.grade?.trim() || 'Chưa phân loại',
-        ]
-      );
-      inserted += result.affectedRows;
+    const [countRows] = await connection.query<RowDataPacket[]>(
+      `SELECT subject, grade, COUNT(*) AS sample_count
+       FROM quizai_quizzes
+       WHERE is_sample = TRUE
+       GROUP BY subject, grade`
+    );
+    const countsByPair = new Map<string, number>();
+    for (const row of countRows) {
+      const pair = `${normalizeSampleSubject(String(row.subject || ''))}\u0000${normalizeSampleGrade(String(row.grade || ''))}`;
+      countsByPair.set(pair, (countsByPair.get(pair) || 0) + Number(row.sample_count || 0));
+    }
+
+    for (const [pair, pairQuizzes] of quizzesByPair) {
+      let needed = Math.max(0, pairQuizzes.length - (countsByPair.get(pair) || 0));
+      for (const quiz of pairQuizzes) {
+        if (needed === 0) break;
+        const safeQuiz = sanitizeQuizSetDiagrams({
+          ...quiz,
+          isPublic: true,
+          isSample: true,
+        });
+        const [result] = await connection.execute<ResultSetHeader>(
+          `INSERT IGNORE INTO quizai_quizzes
+             (id, user_id, knowledge_package_id, created_at, payload, subject, grade, is_public, is_sample, attempt_count)
+           VALUES (?, NULL, NULL, ?, ?, ?, ?, TRUE, TRUE, 0)`,
+          [
+            safeQuiz.id,
+            safeQuiz.createdAt,
+            JSON.stringify(safeQuiz),
+            safeQuiz.subject?.trim() || 'Khác',
+            safeQuiz.grade?.trim() || 'Chưa phân loại',
+          ]
+        );
+        if (result.affectedRows > 0) {
+          inserted += result.affectedRows;
+          needed -= result.affectedRows;
+        }
+      }
     }
   });
   return inserted;
@@ -1032,13 +1060,17 @@ export async function listSampleQuizzes(
   subject: string,
   grade: string
 ): Promise<SampleQuizSummary[]> {
+  const subjectAliases = getSampleSubjectAliases(subject);
+  const gradeAliases = getSampleGradeAliases(grade);
   const [rows] = await getPool().execute<QuizRow[]>(
     `SELECT id, payload, subject, grade, is_public, is_sample, attempt_count
      FROM quizai_quizzes
-     WHERE is_sample = TRUE AND subject = ? AND grade = ?
+     WHERE is_sample = TRUE
+       AND LOWER(subject) IN (${subjectAliases.map(() => 'LOWER(?)').join(', ')})
+       AND LOWER(grade) IN (${gradeAliases.map(() => 'LOWER(?)').join(', ')})
      ORDER BY id ASC
      LIMIT 5`,
-    [subject, grade]
+    [...subjectAliases, ...gradeAliases]
   );
   return rows.map((row) => {
     const quiz = JSON.parse(row.payload) as QuizSet;

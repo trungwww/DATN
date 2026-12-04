@@ -2362,7 +2362,7 @@ function rotatePick<T>(items: T[], count: number, setIndex: number): T[] {
 }
 
 export function generateHumanitiesQuestions(
-  subject: 'Văn' | 'Sử' | 'Địa' | 'GDCD',
+  subject: 'Văn' | 'Sử' | 'Địa',
   grade: SampleGrade,
   setIndex: number
 ): RawSampleQuestion[] {
