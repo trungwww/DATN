@@ -34,9 +34,16 @@ CREATE TABLE IF NOT EXISTS quizai_quizzes (
   knowledge_package_id VARCHAR(191) NULL,
   created_at VARCHAR(40) NOT NULL,
   payload LONGTEXT NOT NULL,
+  subject VARCHAR(100) NOT NULL DEFAULT 'Khác',
+  grade VARCHAR(50) NOT NULL DEFAULT 'Chưa phân loại',
+  is_public BOOLEAN NOT NULL DEFAULT FALSE,
+  is_sample BOOLEAN NOT NULL DEFAULT FALSE,
+  attempt_count INT NOT NULL DEFAULT 0,
   PRIMARY KEY (id),
   KEY idx_quizai_quiz_created (created_at),
   KEY idx_quizai_quiz_user_created (user_id, created_at),
+  KEY idx_quizai_quiz_public_subject_grade (is_public, subject, grade),
+  KEY idx_quizai_quiz_sample_subject_grade (is_sample, subject, grade),
   CONSTRAINT fk_quizai_quiz_knowledge
     FOREIGN KEY (knowledge_package_id) REFERENCES quizai_knowledge_packages (id)
     ON DELETE SET NULL
@@ -54,8 +61,21 @@ CREATE TABLE IF NOT EXISTS quizai_users (
   display_name VARCHAR(191) NOT NULL,
   password_hash VARCHAR(255) NOT NULL,
   created_at VARCHAR(40) NOT NULL,
+  role ENUM('user', 'admin') NOT NULL DEFAULT 'user',
+  last_login_at DATETIME NULL,
   PRIMARY KEY (id),
   UNIQUE KEY uq_quizai_user_email (email)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS quizai_visitors (
+  visitor_id VARCHAR(64) NOT NULL,
+  first_visit_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  last_visit_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  last_counted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  visit_count INT NOT NULL DEFAULT 1,
+  user_agent VARCHAR(255) NOT NULL DEFAULT '',
+  PRIMARY KEY (visitor_id),
+  KEY idx_quizai_visitor_last_visit (last_visit_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS quizai_sessions (
@@ -87,3 +107,32 @@ CREATE TABLE IF NOT EXISTS quizai_attempts (
     FOREIGN KEY (user_id) REFERENCES quizai_users (id)
     ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS quizai_exam_attempts (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  attempt_id VARCHAR(191) NOT NULL,
+  quiz_id VARCHAR(191) NOT NULL,
+  user_id VARCHAR(191) NULL,
+  visitor_id VARCHAR(64) NULL,
+  score FLOAT NOT NULL,
+  total_questions INT NOT NULL,
+  correct_count INT NOT NULL,
+  duration_seconds INT NOT NULL,
+  submitted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  attempt_payload LONGTEXT NOT NULL,
+  quiz_payload LONGTEXT NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_quizai_exam_attempt_id (attempt_id),
+  KEY idx_quizai_exam_attempt_quiz (quiz_id, submitted_at),
+  KEY idx_quizai_exam_attempt_user (user_id, submitted_at),
+  KEY idx_quizai_exam_attempt_visitor (visitor_id, submitted_at),
+  CONSTRAINT fk_quizai_exam_attempt_quiz
+    FOREIGN KEY (quiz_id) REFERENCES quizai_quizzes (id)
+    ON DELETE CASCADE,
+  CONSTRAINT fk_quizai_exam_attempt_user
+    FOREIGN KEY (user_id) REFERENCES quizai_users (id)
+    ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Promote your account after registering, replacing the email with your own:
+-- UPDATE quizai_users SET role = 'admin' WHERE email = 'you@example.com';

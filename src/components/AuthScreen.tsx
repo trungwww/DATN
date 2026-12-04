@@ -6,12 +6,14 @@ interface AuthScreenProps {
   onAuthenticated: (user: AccountUser) => Promise<void>;
   initialError?: string | null;
   onRetrySession?: () => void;
+  onBrowsePublicQuizzes?: () => void;
 }
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
   onAuthenticated,
   initialError,
   onRetrySession,
+  onBrowsePublicQuizzes,
 }) => {
   const [isRegistering, setIsRegistering] = useState(false);
   const [displayName, setDisplayName] = useState('');
@@ -140,6 +142,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             {isRegistering ? 'Đăng nhập' : 'Đăng ký'}
           </button>
         </p>
+        {onBrowsePublicQuizzes && (
+          <button
+            type="button"
+            onClick={onBrowsePublicQuizzes}
+            className="mt-4 w-full rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800 hover:bg-emerald-100"
+          >
+            Khám phá kho đề thi công khai
+          </button>
+        )}
       </div>
     </main>
   );

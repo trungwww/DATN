@@ -24,6 +24,10 @@ import {
   listSavedQuizzesApi,
   logoutAccountApi,
   saveQuizAttemptApi,
+  getPublicQuizApi,
+  submitPublicQuizAttemptApi,
+  saveQuizApi,
+  trackVisitorApi,
 } from './services/api';
 import { buildReviewQuizSet } from './utils/quizReview';
 import { AuthScreen } from './components/AuthScreen';
@@ -38,6 +42,23 @@ import { QuizEditScreen } from './components/QuizEditScreen';
 import { LibraryHistoryScreen } from './components/LibraryHistoryScreen';
 import { SampleModal } from './components/SampleModal';
 import { Footer } from './components/Footer';
+import { PublicQuizCatalogScreen } from './components/PublicQuizCatalogScreen';
+import { AdminDashboard } from './components/AdminDashboard';
+
+function getOrCreateVisitorId(): string | null {
+  try {
+    const savedId = window.localStorage.getItem('quizai_visitor_id');
+    if (savedId && /^[A-Za-z0-9-]{1,64}$/.test(savedId)) return savedId;
+    const visitorId =
+      typeof window.crypto?.randomUUID === 'function'
+        ? window.crypto.randomUUID()
+        : `visitor-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    window.localStorage.setItem('quizai_visitor_id', visitorId);
+    return visitorId;
+  } catch {
+    return null;
+  }
+}
 
 export default function App() {
   const [currentScreen, setCurrentScreen] = useState<ScreenId>('upload');
@@ -48,6 +69,15 @@ export default function App() {
   const [allDocuments, setAllDocuments] = useState<(SampleDocument | DocumentSource)[]>(SAMPLE_DOCUMENTS);
   const [isSampleModalOpen, setIsSampleModalOpen] = useState<boolean>(false);
   const [currentUser, setCurrentUser] = useState<AccountUser | null>(null);
+  const [guestAccess, setGuestAccess] = useState(false);
+  const [activePublicQuiz, setActivePublicQuiz] = useState(false);
+  const [publicReturnScreen, setPublicReturnScreen] = useState<'upload' | 'public-quizzes'>('public-quizzes');
+  const [uploadInitialTab, setUploadInitialTab] = useState<'upload' | 'text' | 'samples'>('upload');
+  const [sampleSubject, setSampleSubject] = useState<string>('Toán');
+  const [sampleGrade, setSampleGrade] = useState<string>('Lớp 12');
+  const [publicQuizLoading, setPublicQuizLoading] = useState(false);
+  const [publicQuizError, setPublicQuizError] = useState<string | null>(null);
+  const [isPublicSubmitting, setIsPublicSubmitting] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const [accountDataError, setAccountDataError] = useState<string | null>(null);
@@ -98,6 +128,12 @@ export default function App() {
         }
       } else {
         setAllAttempts([]);
+        if (window.location.pathname === '/admin') {
+          setGuestAccess(false);
+        } else {
+          setGuestAccess(true);
+          setCurrentScreen('public-quizzes');
+        }
       }
     } catch (error) {
       setAuthError(
@@ -112,6 +148,43 @@ export default function App() {
     void checkCurrentSession();
   }, []);
 
+  useEffect(() => {
+    const visitorId = getOrCreateVisitorId();
+    if (!visitorId) return;
+    try {
+      if (window.sessionStorage.getItem('quizai_visit_tracked') === visitorId) return;
+      void trackVisitorApi(visitorId)
+        .then(() => window.sessionStorage.setItem('quizai_visit_tracked', visitorId))
+        .catch((error) => console.error('[QuizAI][analytics-track-visit] Error:', error));
+    } catch (error) {
+      console.error('[QuizAI][analytics-session] Error:', error);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!currentUser || window.location.pathname !== '/admin') return;
+    if (currentUser.role === 'admin') {
+      setCurrentScreen('admin-dashboard');
+    } else {
+      window.history.replaceState({}, '', '/');
+      setCurrentScreen('upload');
+    }
+  }, [currentUser]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      if (window.location.pathname === '/admin') {
+        if (currentUser?.role === 'admin') setCurrentScreen('admin-dashboard');
+        return;
+      }
+      if (currentScreen === 'admin-dashboard') {
+        setCurrentScreen(currentUser ? 'upload' : 'public-quizzes');
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [currentUser, currentScreen]);
+
   // Generation parameters state
   const [generationConfig, setGenerationConfig] = useState<{
     content: string;
@@ -123,6 +196,9 @@ export default function App() {
     quizStyle: QuizStyle;
     scopeChapterTitle?: string;
     strictSourceOnly: boolean;
+    subject: string;
+    grade: string;
+    isPublic: boolean;
   }>({
     content: SAMPLE_DOCUMENTS[0].content,
     documentTitle: SAMPLE_DOCUMENTS[0].fileName,
@@ -137,6 +213,9 @@ export default function App() {
     questionType: 'multiple_choice',
     quizStyle: 'standard',
     strictSourceOnly: true,
+    subject: 'Khác',
+    grade: 'Chưa phân loại',
+    isPublic: false,
   });
 
   // Handler: Start generation from Upload screen
@@ -150,24 +229,44 @@ export default function App() {
     quizStyle: QuizStyle;
     scopeChapterTitle?: string;
     strictSourceOnly: boolean;
+    subject: string;
+    grade: string;
+    isPublic: boolean;
   }) => {
     setGenerationConfig(config);
+    setActivePublicQuiz(false);
     setActiveAttemptType('quiz');
     setReviewSourceAttemptId(undefined);
     setCurrentScreen('generating');
   };
 
   // Handler: Complete AI generation with generated QuizSet
-  const handleGenerationComplete = (generatedQuizSet: QuizSet) => {
-    setActiveQuizSet(generatedQuizSet);
+  const handleGenerationComplete = async (generatedQuizSet: QuizSet) => {
+    const quizWithMetadata: QuizSet = {
+      ...generatedQuizSet,
+      subject: generatedQuizSet.subject || generationConfig.subject,
+      grade: generatedQuizSet.grade || generationConfig.grade,
+      isPublic: generatedQuizSet.isPublic ?? generationConfig.isPublic,
+    };
+    let savedQuiz = quizWithMetadata;
+    try {
+      savedQuiz = await saveQuizApi(quizWithMetadata);
+    } catch (error) {
+      setAccountDataError(
+        error instanceof Error ? `Đề được tạo nhưng chưa lưu được: ${error.message}` : 'Đề được tạo nhưng chưa lưu được.'
+      );
+    }
+    setActiveQuizSet(savedQuiz);
+    setActivePublicQuiz(false);
     setActiveAttemptType('quiz');
     setReviewSourceAttemptId(undefined);
-    setAllQuizzes((prev) => [generatedQuizSet, ...prev]);
+    setAllQuizzes((prev) => [savedQuiz, ...prev.filter((quiz) => quiz.id !== savedQuiz.id)]);
     setCurrentScreen('quiz-detail');
   };
 
   const handleAuthenticated = async (user: AccountUser) => {
     setCurrentUser(user);
+    setGuestAccess(false);
     try {
       await loadAccountData();
     } catch (error) {
@@ -181,6 +280,8 @@ export default function App() {
     try {
       await logoutAccountApi();
       setCurrentUser(null);
+      setGuestAccess(true);
+      setActivePublicQuiz(false);
       setAllAttempts([]);
       setAllQuizzes(RECENT_QUIZZES_LIST);
       setActiveQuizSet(INITIAL_QUIZ_SET);
@@ -190,9 +291,45 @@ export default function App() {
       setUnsavedAttempt(null);
       setAttemptSaveError(null);
       setAccountDataError(null);
-      setCurrentScreen('upload');
+      setCurrentScreen('public-quizzes');
     } catch (error) {
       setAccountDataError(error instanceof Error ? error.message : 'Không thể đăng xuất.');
+    }
+  };
+
+  const handleBrowsePublicQuizzes = () => {
+    setGuestAccess(true);
+    setCurrentScreen('public-quizzes');
+    window.history.replaceState({}, '', '/');
+  };
+
+  const handleLogin = () => {
+    setGuestAccess(false);
+    setCurrentScreen('upload');
+    window.history.replaceState({}, '', '/');
+  };
+
+  const handleStartPublicQuiz = async (
+    quizId: string,
+    returnScreen: 'upload' | 'public-quizzes' = 'public-quizzes'
+  ) => {
+    setPublicQuizLoading(true);
+    setPublicQuizError(null);
+    setPublicReturnScreen(returnScreen);
+    if (returnScreen === 'upload') {
+      setUploadInitialTab('samples');
+    }
+    try {
+      const quizSet = await getPublicQuizApi(quizId);
+      setActiveQuizSet(quizSet);
+      setActivePublicQuiz(true);
+      setActiveAttemptType('quiz');
+      setReviewSourceAttemptId(undefined);
+      setCurrentScreen('quiz-taking');
+    } catch (error) {
+      setPublicQuizError(error instanceof Error ? error.message : 'Không thể tải đề thi.');
+    } finally {
+      setPublicQuizLoading(false);
     }
   };
 
@@ -218,7 +355,40 @@ export default function App() {
     setAttemptSaveError(null);
   };
 
-  const handleSubmitQuiz = async (attempt: QuizAttempt) => {
+  const handleSubmitQuiz = async (attempt: QuizAttempt): Promise<boolean | void> => {
+    if (activePublicQuiz && activeAttemptType === 'quiz') {
+      setIsPublicSubmitting(true);
+      setPublicQuizError(null);
+      try {
+        const record = await submitPublicQuizAttemptApi(
+          activeQuizSet.id,
+          attempt,
+          getOrCreateVisitorId()
+        );
+        setActiveAttempt(record.attempt);
+        setActiveQuizSet(record.quizSet);
+        if (currentUser) {
+          setAllAttempts((previous) => [
+            record,
+            ...previous.filter((item) => item.attempt.id !== record.attempt.id),
+          ]);
+        }
+        setCurrentScreen('quiz-result');
+        return true;
+      } catch (error) {
+        setPublicQuizError(
+          error instanceof Error ? error.message : 'Không thể lưu kết quả làm bài.'
+        );
+        return false;
+      } finally {
+        setIsPublicSubmitting(false);
+      }
+    }
+    if (activePublicQuiz && !currentUser) {
+      setPublicQuizError('Vui lòng đăng nhập để lưu kết quả ôn tập này.');
+      return false;
+    }
+
     setActiveAttempt(attempt);
     const pending = {
       attempt,
@@ -252,6 +422,7 @@ export default function App() {
     const reviewQuiz = buildReviewQuizSet(record.quizSet, record.attempt);
     if (reviewQuiz.questions.length === 0) return;
     setActiveQuizSet(reviewQuiz);
+    setActivePublicQuiz(false);
     setActiveAttemptType('review');
     setReviewSourceAttemptId(record.attempt.id);
     setAttemptSaveError(null);
@@ -301,6 +472,10 @@ export default function App() {
   };
 
   const handleStartWorkspace = () => {
+    if (!currentUser) {
+      handleLogin();
+      return;
+    }
     setCurrentScreen('upload');
     setTimeout(() => {
       const el = document.getElementById('tao-de-workspace');
@@ -308,6 +483,31 @@ export default function App() {
         el.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
     }, 60);
+  };
+
+  const handleNavigateScreen = (screen: ScreenId) => {
+    if (screen === 'admin-dashboard' && currentUser?.role !== 'admin') {
+      handleLogin();
+      return;
+    }
+    if (!currentUser && guestAccess && screen === 'upload') {
+      setCurrentScreen('public-quizzes');
+      return;
+    }
+    if (
+      !currentUser &&
+      !['public-quizzes', 'quiz-taking', 'quiz-result', 'quiz-review'].includes(screen)
+    ) {
+      handleLogin();
+      return;
+    }
+    if (screen === 'library-history') setLibraryInitialTab('documents');
+    if (screen === 'admin-dashboard') {
+      window.history.pushState({}, '', '/admin');
+    } else if (window.location.pathname === '/admin') {
+      window.history.pushState({}, '', '/');
+    }
+    setCurrentScreen(screen);
   };
 
   if (authLoading) {
@@ -318,12 +518,13 @@ export default function App() {
     );
   }
 
-  if (!currentUser) {
+  if (!currentUser && !guestAccess) {
     return (
       <AuthScreen
         onAuthenticated={handleAuthenticated}
         initialError={authError}
         onRetrySession={() => void checkCurrentSession()}
+        onBrowsePublicQuizzes={handleBrowsePublicQuizzes}
       />
     );
   }
@@ -333,15 +534,13 @@ export default function App() {
       {/* Top Header with Brand and Simple Menu */}
       <Header
         currentScreen={currentScreen}
-        onNavigate={(screen) => {
-          if (screen === 'library-history') setLibraryInitialTab('documents');
-          setCurrentScreen(screen);
-        }}
+        onNavigate={handleNavigateScreen}
         quizTitle={activeQuizSet.title}
         hasActiveQuiz={!!activeQuizSet}
-        onStartWorkspace={handleStartWorkspace}
+        onStartWorkspace={currentUser ? handleStartWorkspace : undefined}
         currentUser={currentUser}
-        onLogout={() => void handleLogout()}
+        onLogout={currentUser ? () => void handleLogout() : undefined}
+        onLogin={currentUser ? undefined : handleLogin}
       />
 
       {accountDataError && (
@@ -352,18 +551,49 @@ export default function App() {
 
       {/* Main View Router */}
       <main className="flex-1 w-full">
+        {currentScreen === 'public-quizzes' && (
+          <>
+            {publicQuizError && (
+              <div role="alert" className="mx-auto mt-4 max-w-7xl rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+                {publicQuizError}
+              </div>
+            )}
+            {publicQuizLoading ? (
+              <p className="py-16 text-center text-sm font-semibold text-slate-600">Đang mở đề thi...</p>
+            ) : (
+              <PublicQuizCatalogScreen
+                onStartQuiz={(quizId) => void handleStartPublicQuiz(quizId)}
+                onLogin={currentUser ? undefined : handleLogin}
+              />
+            )}
+          </>
+        )}
+
+        {currentScreen === 'admin-dashboard' && currentUser?.role === 'admin' && (
+          <AdminDashboard />
+        )}
+
         {currentScreen === 'upload' && (
           <UploadScreen
             onStartGenerate={handleStartGenerate}
             onSelectRecentQuiz={(quiz) => {
               setActiveQuizSet(quiz);
+              setActivePublicQuiz(false);
               setActiveAttemptType('quiz');
               setReviewSourceAttemptId(undefined);
               setCurrentScreen('quiz-detail');
             }}
             onRegisterDocument={handleRegisterDocument}
+            onStartSampleQuiz={(quizId) => void handleStartPublicQuiz(quizId, 'upload')}
+            initialTab={uploadInitialTab}
+            sampleSubject={sampleSubject}
+            sampleGrade={sampleGrade}
+            onSampleSelectionChange={(subj, grd) => {
+              setSampleSubject(subj);
+              setSampleGrade(grd);
+            }}
             onQuizCreated={(quiz) => {
-              handleGenerationComplete(quiz);
+              void handleGenerationComplete(quiz);
               if (quiz.compiledKnowledgeText && quiz.chapters) {
                 handleRegisterDocument({
                   id: quiz.documentId || `doc-ai-${quiz.id}`,
@@ -394,7 +624,7 @@ export default function App() {
             quizStyle={generationConfig.quizStyle}
             scopeChapterTitle={generationConfig.scopeChapterTitle}
             strictSourceOnly={generationConfig.strictSourceOnly}
-            onComplete={handleGenerationComplete}
+            onComplete={(quiz) => void handleGenerationComplete(quiz)}
             onCancel={() => setCurrentScreen('upload')}
           />
         )}
@@ -403,6 +633,7 @@ export default function App() {
           <QuizDetailScreen
             quizSet={activeQuizSet}
             onStartQuiz={() => {
+              setActivePublicQuiz(false);
               setActiveAttemptType('quiz');
               setReviewSourceAttemptId(undefined);
               setCurrentScreen('quiz-taking');
@@ -417,11 +648,15 @@ export default function App() {
             quizSet={activeQuizSet}
             onSubmitQuiz={handleSubmitQuiz}
             onExitQuiz={() =>
-              activeAttemptType === 'review'
+              activePublicQuiz
+                ? setCurrentScreen(publicReturnScreen)
+                : activeAttemptType === 'review'
                 ? handleBackToHistory()
                 : setCurrentScreen('quiz-detail')
             }
             attemptType={activeAttemptType}
+            submitError={publicQuizError}
+            isSubmitting={isPublicSubmitting}
           />
         )}
 
@@ -432,7 +667,11 @@ export default function App() {
             onViewDetailedReview={() => setCurrentScreen('quiz-review')}
             onRetakeQuiz={() => setCurrentScreen('quiz-taking')}
             onBackToHome={() =>
-              activeAttemptType === 'review' ? handleBackToHistory() : setCurrentScreen('upload')
+              activePublicQuiz
+                ? setCurrentScreen(publicReturnScreen)
+                : activeAttemptType === 'review'
+                ? handleBackToHistory()
+                : setCurrentScreen('upload')
             }
             isReviewMode={activeAttemptType === 'review'}
             saveError={attemptSaveError}
@@ -450,7 +689,7 @@ export default function App() {
           />
         )}
 
-        {currentScreen === 'quiz-edit' && (
+        {currentScreen === 'quiz-edit' && currentUser && (
           <QuizEditScreen
             quizSet={activeQuizSet}
             onSaveQuiz={handleSaveQuizEdits}
@@ -458,7 +697,7 @@ export default function App() {
           />
         )}
 
-        {currentScreen === 'library-history' && (
+        {currentScreen === 'library-history' && currentUser && (
           <LibraryHistoryScreen
             documents={allDocuments}
             initialTab={libraryInitialTab}
@@ -466,6 +705,7 @@ export default function App() {
             attemptsHistory={allAttempts}
             onSelectQuiz={(quiz) => {
               setActiveQuizSet(quiz);
+              setActivePublicQuiz(false);
               setActiveAttemptType('quiz');
               setReviewSourceAttemptId(undefined);
               setCurrentScreen('quiz-detail');
@@ -488,13 +728,13 @@ export default function App() {
 
       {/* Clean Footer */}
       <Footer
-        onNavigate={(screen) => setCurrentScreen(screen)}
+        onNavigate={handleNavigateScreen}
         onStartWorkspace={handleStartWorkspace}
         onOpenSampleModal={() => setIsSampleModalOpen(true)}
       />
 
       {/* Sample Modal for Testing */}
-      <SampleModal
+      {currentUser && <SampleModal
         isOpen={isSampleModalOpen}
         onClose={() => setIsSampleModalOpen(false)}
         onSelectDocument={(doc) => {
@@ -507,9 +747,10 @@ export default function App() {
         }}
         onSelectQuiz={(quiz) => {
           setActiveQuizSet(quiz);
+          setActivePublicQuiz(false);
           setCurrentScreen('quiz-detail');
         }}
-      />
+      />}
     </div>
   );
 }

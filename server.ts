@@ -46,11 +46,26 @@ import {
   getQuizAttemptRecord,
   listQuizAttemptRecords,
   getQuizById,
+  getPublicQuiz,
   getQuizSources,
+  getQuizPublicHistory,
+  getAdminOverview,
+  listAdminUsers,
+  listAdminQuizStats,
+  listAdminAttempts,
   initializeStorage,
+  listPublicQuizzes,
+  listSampleQuizzes,
   listQuizzes,
+  savePublicQuizAttempt,
+  saveQuizForUser,
   saveQuizAttemptRecord,
   saveQuizAndSources,
+  sanitizePublicQuiz,
+  setQuizVisibility,
+  deleteQuiz,
+  trackVisitor,
+  updateLastLogin,
 } from './server/storage';
 import {
   AccountUser,
@@ -64,6 +79,7 @@ import {
   isValidCognitiveLevelDistribution,
 } from './src/utils/matrixUtils';
 import { normalizeKnowledgeAreas } from './src/utils/knowledgeAreas';
+import { seedSampleQuizzes } from './server/seedSampleQuizzes';
 
 dotenv.config();
 
@@ -78,6 +94,21 @@ function getSessionToken(req: express.Request): string | null {
 async function getRequestUser(req: express.Request): Promise<AccountUser | null> {
   const token = getSessionToken(req);
   return token ? getAccountForSession(hashSessionToken(token)) : null;
+}
+
+async function requireAdmin(req: express.Request, res: express.Response): Promise<boolean> {
+  try {
+    const user = await getRequestUser(req);
+    if (user?.role === 'admin') return true;
+    res.status(user ? 403 : 401).json({
+      error: user ? 'Bạn không có quyền truy cập chức năng quản trị.' : 'Vui lòng đăng nhập.',
+    });
+    return false;
+  } catch (error) {
+    console.error('[QuizAI][admin-auth] Error:', error);
+    res.status(500).json({ error: 'Không thể xác minh quyền quản trị.' });
+    return false;
+  }
 }
 
 function setSessionCookie(res: express.Response, token: string): void {
@@ -105,10 +136,14 @@ function isQuizAttemptPayload(value: unknown): value is QuizAttempt {
   return (
     typeof value.id === 'string' &&
     value.id.length > 0 &&
+    value.id.length <= 191 &&
     typeof value.quizId === 'string' &&
+    value.quizId.length > 0 &&
+    value.quizId.length <= 191 &&
     typeof value.timeSpentSeconds === 'number' &&
     Number.isFinite(value.timeSpentSeconds) &&
     value.timeSpentSeconds >= 0 &&
+    value.timeSpentSeconds <= 2147483647 &&
     Object.values(value.answers).every(
       (answer) => typeof answer === 'string' && ['A', 'B', 'C', 'D'].includes(answer)
     ) &&
@@ -123,6 +158,11 @@ function isQuizSetPayload(value: unknown): value is QuizSet {
     typeof value.id !== 'string' ||
     typeof value.title !== 'string' ||
     typeof value.documentName !== 'string' ||
+    (value.subject !== undefined &&
+      (typeof value.subject !== 'string' || value.subject.length > 100)) ||
+    (value.grade !== undefined &&
+      (typeof value.grade !== 'string' || value.grade.length > 50)) ||
+    (value.isPublic !== undefined && typeof value.isPublic !== 'boolean') ||
     !Array.isArray(value.questions) ||
     value.questions.length === 0 ||
     value.questions.length > 100
@@ -170,9 +210,10 @@ function isQuizSetPayload(value: unknown): value is QuizSet {
 
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
 
   await initializeStorage();
+  await seedSampleQuizzes();
   app.use(express.json({ limit: '50mb' }));
 
   // ==========================================
@@ -186,6 +227,25 @@ async function startServer() {
       hasGeminiApiKey: Boolean(getConfiguredApiKey()),
       timestamp: new Date().toISOString(),
     });
+  });
+
+  app.post('/api/analytics/track-visit', async (req, res) => {
+    const body: unknown = req.body;
+    if (
+      !isObjectRecord(body) ||
+      typeof body.visitorId !== 'string' ||
+      !/^[A-Za-z0-9-]{1,64}$/.test(body.visitorId)
+    ) {
+      res.status(400).json({ error: 'Mã khách truy cập không hợp lệ.' });
+      return;
+    }
+    try {
+      await trackVisitor(body.visitorId, req.get('user-agent') || '');
+      res.status(204).end();
+    } catch (error) {
+      console.error('[QuizAI][analytics-track-visit] Error:', error);
+      res.status(500).json({ error: 'Không thể ghi nhận lượt truy cập.' });
+    }
   });
 
   app.get('/api/auth/me', async (req, res) => {
@@ -221,6 +281,7 @@ async function startServer() {
       id: createAccountId(),
       email,
       displayName: (requestedName || email.split('@')[0]).slice(0, 191),
+      role: 'user',
     };
     const token = createSessionToken();
     const expiresAt = new Date(Date.now() + SESSION_MAX_AGE_SECONDS * 1000);
@@ -273,6 +334,7 @@ async function startServer() {
 
       const token = createSessionToken();
       const expiresAt = new Date(Date.now() + SESSION_MAX_AGE_SECONDS * 1000);
+      await updateLastLogin(credentials.user.id);
       await createAuthSession(credentials.user.id, hashSessionToken(token), expiresAt);
       setSessionCookie(res, token);
       res.json({ user: credentials.user });
@@ -371,6 +433,213 @@ async function startServer() {
       }
       console.error('[QuizAI][attempt-save] Error:', error);
       res.status(500).json({ error: 'Không thể lưu kết quả làm bài.' });
+    }
+  });
+
+  app.get('/api/quizzes/samples', async (req, res) => {
+    const subject = typeof req.query.subject === 'string' ? req.query.subject.trim() : '';
+    const grade = typeof req.query.grade === 'string' ? req.query.grade.trim() : '';
+    if (!subject || !grade) {
+      res.status(400).json({ error: 'Vui lòng chọn cả môn học và lớp.' });
+      return;
+    }
+    try {
+      res.set('Cache-Control', 'no-store');
+      res.json({ quizzes: await listSampleQuizzes(subject, grade) });
+    } catch (error) {
+      console.error('[QuizAI][sample-quizzes] Error:', error);
+      res.status(500).json({ error: 'Không thể tải danh sách đề mẫu.' });
+    }
+  });
+
+  app.get('/api/quizzes/:id/history', async (req, res) => {
+    try {
+      const history = await getQuizPublicHistory(req.params.id);
+      if (!history) {
+        res.status(404).json({ error: 'Không tìm thấy đề thi hoặc đề thi không công khai.' });
+        return;
+      }
+      res.set('Cache-Control', 'no-store');
+      res.json(history);
+    } catch (error) {
+      console.error('[QuizAI][quiz-history] Error:', error);
+      res.status(500).json({ error: 'Không thể tải lịch sử lượt làm đề thi.' });
+    }
+  });
+
+  app.get('/api/quizzes/public', async (req, res) => {
+    const subject = typeof req.query.subject === 'string' ? req.query.subject.trim() : '';
+    const grade = typeof req.query.grade === 'string' ? req.query.grade.trim() : '';
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    try {
+      res.set('Cache-Control', 'no-store');
+      res.json({
+        quizzes: await listPublicQuizzes({
+          subject: subject || undefined,
+          grade: grade || undefined,
+          search: search || undefined,
+        }),
+      });
+    } catch (error) {
+      console.error('[QuizAI][public-quizzes] Error:', error);
+      res.status(500).json({ error: 'Không thể tải kho đề thi công khai.' });
+    }
+  });
+
+  app.get('/api/quizzes/public/:id', async (req, res) => {
+    try {
+      const quiz = await getPublicQuiz(req.params.id);
+      if (!quiz) {
+        res.status(404).json({ error: 'Không tìm thấy đề thi công khai.' });
+        return;
+      }
+      res.set('Cache-Control', 'no-store');
+      res.json({ quizSet: sanitizePublicQuiz(quiz) });
+    } catch (error) {
+      console.error('[QuizAI][public-quiz] Error:', error);
+      res.status(500).json({ error: 'Không thể tải đề thi.' });
+    }
+  });
+
+  app.post('/api/quizzes/:id/submit', async (req, res) => {
+    try {
+      const body: unknown = req.body;
+      const user = await getRequestUser(req);
+      if (!isObjectRecord(body) || !isQuizAttemptPayload(body.attempt)) {
+        res.status(400).json({ error: 'Dữ liệu bài làm không hợp lệ.' });
+        return;
+      }
+      const visitorId =
+        typeof body.visitorId === 'string' &&
+        /^[A-Za-z0-9-]{1,64}$/.test(body.visitorId)
+          ? body.visitorId
+          : null;
+      if (!user && !visitorId) {
+        res.status(400).json({ error: 'Thiếu mã khách truy cập để lưu bài làm.' });
+        return;
+      }
+      if (body.attempt.quizId !== req.params.id) {
+        res.status(400).json({ error: 'Lượt làm bài không khớp với đề thi.' });
+        return;
+      }
+      const quizSet = await getPublicQuiz(req.params.id);
+      if (!quizSet) {
+        res.status(404).json({ error: 'Đề thi không còn được công khai.' });
+        return;
+      }
+      const attempt = scoreQuizAttempt(body.attempt, quizSet);
+      const record: QuizAttemptRecord = { attempt, quizSet, attemptType: 'quiz' };
+      const savedRecord = await savePublicQuizAttempt(record, user?.id || null, visitorId);
+      res.set('Cache-Control', 'no-store');
+      res.status(201).json({ record: savedRecord });
+    } catch (error) {
+      if (error instanceof QuizAttemptValidationError) {
+        res.status(400).json({ error: error.message });
+        return;
+      }
+      console.error('[QuizAI][public-quiz-submit] Error:', error);
+      res.status(500).json({ error: 'Không thể lưu kết quả làm bài.' });
+    }
+  });
+
+  app.post('/api/quizzes', async (req, res) => {
+    try {
+      const user = await getRequestUser(req);
+      if (!user) {
+        res.status(401).json({ error: 'Vui lòng đăng nhập để lưu bộ đề.' });
+        return;
+      }
+      const body: unknown = req.body;
+      if (!isObjectRecord(body) || !isQuizSetPayload(body.quizSet)) {
+        res.status(400).json({ error: 'Dữ liệu bộ đề không hợp lệ.' });
+        return;
+      }
+      const quiz = await saveQuizForUser(body.quizSet, user.id);
+      res.status(201).json({ quizSet: quiz });
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('không thuộc tài khoản')) {
+        res.status(409).json({ error: error.message });
+        return;
+      }
+      console.error('[QuizAI][quiz-save] Error:', error);
+      res.status(500).json({ error: 'Không thể lưu bộ đề.' });
+    }
+  });
+
+  app.get('/api/admin/overview', async (req, res) => {
+    if (!(await requireAdmin(req, res))) return;
+    try {
+      res.set('Cache-Control', 'no-store');
+      res.json({ overview: await getAdminOverview() });
+    } catch (error) {
+      console.error('[QuizAI][admin-overview] Error:', error);
+      res.status(500).json({ error: 'Không thể tải thống kê tổng quan.' });
+    }
+  });
+
+  app.get('/api/admin/users', async (req, res) => {
+    if (!(await requireAdmin(req, res))) return;
+    try {
+      res.set('Cache-Control', 'no-store');
+      res.json({ users: await listAdminUsers() });
+    } catch (error) {
+      console.error('[QuizAI][admin-users] Error:', error);
+      res.status(500).json({ error: 'Không thể tải danh sách tài khoản.' });
+    }
+  });
+
+  app.get('/api/admin/quizzes-stats', async (req, res) => {
+    if (!(await requireAdmin(req, res))) return;
+    try {
+      res.set('Cache-Control', 'no-store');
+      res.json({ quizzes: await listAdminQuizStats() });
+    } catch (error) {
+      console.error('[QuizAI][admin-quizzes-stats] Error:', error);
+      res.status(500).json({ error: 'Không thể tải thống kê đề thi.' });
+    }
+  });
+
+  app.get('/api/admin/attempts', async (req, res) => {
+    if (!(await requireAdmin(req, res))) return;
+    try {
+      res.set('Cache-Control', 'no-store');
+      res.json({ attempts: await listAdminAttempts() });
+    } catch (error) {
+      console.error('[QuizAI][admin-attempts] Error:', error);
+      res.status(500).json({ error: 'Không thể tải lịch sử làm bài.' });
+    }
+  });
+
+  app.patch('/api/admin/quizzes/:id/visibility', async (req, res) => {
+    if (!(await requireAdmin(req, res))) return;
+    const body: unknown = req.body;
+    if (!isObjectRecord(body) || typeof body.isPublic !== 'boolean') {
+      res.status(400).json({ error: 'Trạng thái hiển thị không hợp lệ.' });
+      return;
+    }
+    try {
+      if (!(await setQuizVisibility(req.params.id, body.isPublic))) {
+        res.status(404).json({ error: 'Không tìm thấy đề thi.' });
+        return;
+      }
+      res.status(204).end();
+    } catch (error) {
+      console.error('[QuizAI][admin-quiz-visibility] Error:', error);
+      res.status(500).json({ error: 'Không thể cập nhật trạng thái đề thi.' });
+    }
+  });
+
+  app.delete('/api/admin/quizzes/:id', async (req, res) => {
+    if (!(await requireAdmin(req, res))) return;
+    try {
+      if (!(await deleteQuiz(req.params.id))) {
+        res.status(404).json({ error: 'Không tìm thấy đề thi.' });
+        return;
+      }
+      res.status(204).end();
+    } catch (error) {
+      console.error('[QuizAI][admin-quiz-delete] Error:', error);
+      res.status(500).json({ error: 'Không thể xóa đề thi.' });
     }
   });
 

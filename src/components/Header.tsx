@@ -7,8 +7,9 @@ interface HeaderProps {
   quizTitle?: string;
   hasActiveQuiz: boolean;
   onStartWorkspace?: () => void;
-  currentUser: AccountUser;
-  onLogout: () => void;
+  currentUser: AccountUser | null;
+  onLogout?: () => void;
+  onLogin?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -17,6 +18,7 @@ export const Header: React.FC<HeaderProps> = ({
   onStartWorkspace,
   currentUser,
   onLogout,
+  onLogin,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -33,7 +35,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   const handleGoHome = () => {
     setMobileMenuOpen(false);
-    onNavigate('upload');
+    onNavigate(currentUser ? 'upload' : 'public-quizzes');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -67,85 +69,124 @@ export const Header: React.FC<HeaderProps> = ({
             </span>
           </span>
         </button>
-
         {/* Zone 2: Simple single-line menu links */}
         <nav
           aria-label="Điều hướng chính"
           className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600"
         >
-          <button
-            type="button"
-            onClick={handleGoHome}
-            className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-              currentScreen === 'upload'
-                ? 'text-[#15803d] border-[#ec4899] font-semibold'
-                : 'border-transparent hover:text-slate-900 hover:border-slate-300'
-            }`}
-          >
-            Trang chủ
-          </button>
-          <button
-            type="button"
-            onClick={handleGoWorkspace}
-            className="whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent hover:text-[#ec4899] hover:border-[#ec4899]/60 transition-colors cursor-pointer"
-          >
-            Tạo đề ngay
-          </button>
+          {currentUser && (
+            <>
+              <button
+                type="button"
+                onClick={handleGoHome}
+                className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                  currentScreen === 'upload'
+                    ? 'text-[#15803d] border-[#ec4899] font-semibold'
+                    : 'border-transparent hover:text-slate-900 hover:border-slate-300'
+                }`}
+              >
+                Trang chủ
+              </button>
+              <button
+                type="button"
+                onClick={handleGoWorkspace}
+                className="whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent hover:text-[#ec4899] hover:border-[#ec4899]/60 transition-colors cursor-pointer"
+              >
+                Tạo đề ngay
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onNavigate('quiz-detail');
+                }}
+                className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                  currentScreen === 'quiz-detail' ||
+                  currentScreen === 'quiz-taking' ||
+                  currentScreen === 'quiz-result' ||
+                  currentScreen === 'quiz-review' ||
+                  currentScreen === 'quiz-edit'
+                    ? 'text-[#15803d] border-[#15803d] font-semibold'
+                    : 'border-transparent hover:text-[#15803d] hover:border-[#15803d]/50'
+                }`}
+              >
+                Bộ câu hỏi
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={() => {
               setMobileMenuOpen(false);
-              onNavigate('quiz-detail');
+              onNavigate('public-quizzes');
             }}
             className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-              currentScreen === 'quiz-detail' ||
-              currentScreen === 'quiz-taking' ||
-              currentScreen === 'quiz-result' ||
-              currentScreen === 'quiz-review' ||
-              currentScreen === 'quiz-edit'
+              currentScreen === 'public-quizzes'
                 ? 'text-[#15803d] border-[#15803d] font-semibold'
                 : 'border-transparent hover:text-[#15803d] hover:border-[#15803d]/50'
             }`}
           >
-            Bộ câu hỏi
+            Kho đề thi
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMenuOpen(false);
-              onNavigate('library-history');
-            }}
-            id="open-history-header-btn"
-            className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
-              currentScreen === 'library-history'
-                ? 'text-[#15803d] border-[#15803d] font-semibold'
-                : 'border-transparent hover:text-[#15803d] hover:border-[#15803d]/50'
-            }`}
-          >
-            Kho tài liệu
-          </button>
+          {currentUser && (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onNavigate('library-history');
+              }}
+              id="open-history-header-btn"
+              className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                currentScreen === 'library-history'
+                  ? 'text-[#15803d] border-[#15803d] font-semibold'
+                  : 'border-transparent hover:text-[#15803d] hover:border-[#15803d]/50'
+              }`}
+            >
+              Kho tài liệu
+            </button>
+          )}
+          {currentUser?.role === 'admin' && (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onNavigate('admin-dashboard');
+              }}
+              className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                currentScreen === 'admin-dashboard'
+                  ? 'text-[#15803d] border-[#15803d] font-semibold'
+                  : 'border-transparent hover:text-[#15803d] hover:border-[#15803d]/50'
+              }`}
+            >
+              Quản trị
+            </button>
+          )}
         </nav>
 
         {/* Zone 3: Single Primary CTA + mobile menu toggle */}
         <div className="flex items-center gap-2 shrink-0">
-          <span className="hidden xl:block max-w-40 truncate text-xs font-semibold text-slate-600">
-            {currentUser.displayName}
-          </span>
+          {currentUser && (
+            <>
+              <span className="hidden xl:block max-w-40 truncate text-xs font-semibold text-slate-600">
+                {currentUser.displayName}
+              </span>
+              <button
+                type="button"
+                onClick={onLogout}
+                className="hidden sm:inline-flex items-center gap-1 rounded-lg px-2.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 hover:text-rose-700"
+              >
+                <span className="material-symbols-outlined text-[17px]">logout</span>
+                Đăng xuất
+              </button>
+            </>
+          )}
           <button
             type="button"
-            onClick={onLogout}
-            className="hidden sm:inline-flex items-center gap-1 rounded-lg px-2.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 hover:text-rose-700"
-          >
-            <span className="material-symbols-outlined text-[17px]">logout</span>
-            Đăng xuất
-          </button>
-          <button
-            type="button"
-            onClick={handleGoWorkspace}
+            onClick={currentUser ? handleGoWorkspace : onLogin}
             id="create-new-quiz-btn"
             className="px-4 py-2 text-xs sm:text-sm font-bold text-white rounded-xl bg-[#ec4899] hover:bg-[#db2777] shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Bắt đầu ngay
+            {currentUser ? 'Bắt đầu ngay' : 'Đăng nhập'}
           </button>
 
           <button
@@ -164,58 +205,99 @@ export const Header: React.FC<HeaderProps> = ({
       {/* Mobile Dropdown Menu */}
       {mobileMenuOpen && (
         <div className="md:hidden border-t border-slate-100 bg-white px-4 py-3 flex flex-col gap-1 text-sm font-medium text-slate-700">
-          <button
-            type="button"
-            onClick={handleGoHome}
-            className="text-left px-3 py-2.5 rounded-xl hover:bg-slate-50"
-          >
-            Trang chủ
-          </button>
-          <button
-            type="button"
-            onClick={handleGoWorkspace}
-            className="text-left px-3 py-2.5 rounded-xl hover:bg-slate-50"
-          >
-            Tạo đề ngay
-          </button>
+          {currentUser && (
+            <>
+              <button
+                type="button"
+                onClick={handleGoHome}
+                className="text-left px-3 py-2.5 rounded-xl hover:bg-slate-50"
+              >
+                Trang chủ
+              </button>
+              <button
+                type="button"
+                onClick={handleGoWorkspace}
+                className="text-left px-3 py-2.5 rounded-xl hover:bg-slate-50"
+              >
+                Tạo đề ngay
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onNavigate('quiz-detail');
+                }}
+                className="text-left px-3 py-2.5 rounded-xl hover:bg-slate-50"
+              >
+                Bộ câu hỏi
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onNavigate('library-history');
+                }}
+                className="text-left px-3 py-2.5 rounded-xl hover:bg-slate-50"
+              >
+                Kho tài liệu
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={() => {
               setMobileMenuOpen(false);
-              onNavigate('quiz-detail');
+              onNavigate('public-quizzes');
             }}
             className="text-left px-3 py-2.5 rounded-xl hover:bg-slate-50"
           >
-            Bộ câu hỏi
+            Kho đề thi
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMenuOpen(false);
-              onNavigate('library-history');
-            }}
-            className="text-left px-3 py-2.5 rounded-xl hover:bg-slate-50"
-          >
-            Kho tài liệu
-          </button>
-          <div className="px-3 py-2.5 text-xs text-slate-500">
-            Đăng nhập: <span className="font-semibold text-slate-700">{currentUser.email}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMenuOpen(false);
-              onLogout();
-            }}
-            className="text-left px-3 py-2.5 rounded-xl text-rose-700 hover:bg-rose-50"
-          >
-            Đăng xuất
-          </button>
+          {currentUser?.role === 'admin' && (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onNavigate('admin-dashboard');
+              }}
+              className="text-left px-3 py-2.5 rounded-xl hover:bg-slate-50"
+            >
+              Quản trị
+            </button>
+          )}
+          {currentUser ? (
+            <>
+              <div className="px-3 py-2.5 text-xs text-slate-500">
+                Đăng nhập: <span className="font-semibold text-slate-700">{currentUser.email}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onLogout?.();
+                }}
+                className="text-left px-3 py-2.5 rounded-xl text-rose-700 hover:bg-rose-50"
+              >
+                Đăng xuất
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onLogin?.();
+              }}
+              className="text-left px-3 py-2.5 rounded-xl text-emerald-700 hover:bg-emerald-50"
+            >
+              Đăng nhập
+            </button>
+          )}
         </div>
       )}
 
       {/* Contextual Workflow Bar: shown only when working inside a quiz/library screen */}
-      {currentScreen !== 'upload' && (
+      {currentUser && currentScreen !== 'upload' && currentScreen !== 'public-quizzes' && currentScreen !== 'admin-dashboard' && (
         <div className="bg-slate-50/90 border-t border-slate-200/60 overflow-x-auto no-scrollbar py-1.5 px-4 sm:px-6">
           <div className="w-full flex items-center gap-1.5 px-2 text-xs min-w-max">
             {screensList.map((screen) => {

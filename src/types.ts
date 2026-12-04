@@ -260,6 +260,11 @@ export interface DocumentSource {
 export interface QuizSet {
   id: string;
   title: string;
+  subject?: string;
+  grade?: string;
+  isPublic?: boolean;
+  isSample?: boolean;
+  attemptCount?: number;
   documentId?: string;
   documentName: string;
   documentExcerpt?: string;
@@ -335,6 +340,81 @@ export interface AccountUser {
   id: string;
   email: string;
   displayName: string;
+  role: 'user' | 'admin';
+}
+
+export interface PublicQuizSummary {
+  id: string;
+  title: string;
+  subject: string;
+  grade: string;
+  totalQuestions: number;
+  recommendedMinutes: number;
+  attemptCount: number;
+}
+
+export interface SampleQuizSummary extends PublicQuizSummary {
+  isSample: boolean;
+  comprehensionCount: number;
+  applicationCount: number;
+  advancedApplicationCount: number;
+}
+
+export interface QuizAttemptHistoryItem {
+  id: string;
+  participant: string;
+  score: number;
+  correctCount: number;
+  totalQuestions: number;
+  durationSeconds: number;
+  submittedAt: string;
+}
+
+export interface QuizHistoryResponse {
+  quizId: string;
+  quizTitle: string;
+  attemptCount: number;
+  averageScore: number | null;
+  attempts: QuizAttemptHistoryItem[];
+}
+
+export interface AdminOverview {
+  uniqueVisitors: number;
+  totalVisits: number;
+  registeredUsers: number;
+  totalQuizzes: number;
+  totalAttempts: number;
+}
+
+export interface AdminUserStats extends AccountUser {
+  createdAt: string;
+  lastLoginAt: string | null;
+  createdQuizCount: number;
+  attemptCount: number;
+  averageScore: number | null;
+}
+
+export interface AdminQuizAttempt {
+  id: string;
+  participant: string;
+  score: number;
+  correctCount: number;
+  totalQuestions: number;
+  durationSeconds: number;
+  submittedAt: string;
+}
+
+export interface AdminQuizStats extends PublicQuizSummary {
+  isPublic: boolean;
+  creator: string;
+  averageScore: number | null;
+  attempts: AdminQuizAttempt[];
+}
+
+export interface AdminAttemptStats extends AdminQuizAttempt {
+  quizTitle: string;
+  subject: string;
+  grade: string;
 }
 
 // 22. & 23. FORM ĐỀ THI GIẤY CHUẨN ĐỀ THI THẬT
@@ -360,7 +440,9 @@ export type ScreenId =
   | 'quiz-result'      // 5. Kết quả & Phân tích điểm số
   | 'quiz-review'      // 6. Lời giải chi tiết
   | 'quiz-edit'        // 7. Chỉnh sửa câu hỏi
-  | 'library-history'; // 8. Kho tài liệu & Lịch sử đề thi
+  | 'library-history'  // 8. Kho tài liệu & Lịch sử đề thi
+  | 'public-quizzes'   // Kho đề thi công khai
+  | 'admin-dashboard'; // Trang quản trị
 
 export interface SampleDocument {
   id: string;

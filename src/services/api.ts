@@ -14,6 +14,13 @@ import {
   KnowledgeChapterItem,
   PipelineStepEvent,
   AccountUser,
+  AdminAttemptStats,
+  AdminOverview,
+  AdminQuizStats,
+  AdminUserStats,
+  PublicQuizSummary,
+  QuizHistoryResponse,
+  SampleQuizSummary,
 } from '../types';
 
 async function readApiError(res: Response, fallback: string): Promise<string> {
@@ -93,6 +100,125 @@ export async function saveQuizAttemptApi(params: {
   if (!res.ok) throw new Error(await readApiError(res, 'Không thể lưu kết quả làm bài.'));
   const data = (await res.json()) as { record: QuizAttemptRecord };
   return data.record;
+}
+
+export async function trackVisitorApi(visitorId: string): Promise<void> {
+  const res = await fetch('/api/analytics/track-visit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ visitorId }),
+  });
+  if (!res.ok) throw new Error(await readApiError(res, 'Không thể ghi nhận lượt truy cập.'));
+}
+
+export async function listSampleQuizzesApi(
+  subject: string,
+  grade: string
+): Promise<SampleQuizSummary[]> {
+  const params = new URLSearchParams({ subject, grade });
+  const res = await fetch(`/api/quizzes/samples?${params.toString()}`);
+  if (!res.ok) throw new Error(await readApiError(res, 'Không thể tải danh sách đề mẫu.'));
+  const data = (await res.json()) as { quizzes: SampleQuizSummary[] };
+  return data.quizzes;
+}
+
+export async function getQuizHistoryApi(quizId: string): Promise<QuizHistoryResponse> {
+  const res = await fetch(`/api/quizzes/${encodeURIComponent(quizId)}/history`);
+  if (!res.ok) throw new Error(await readApiError(res, 'Không thể tải lịch sử lượt làm.'));
+  return (await res.json()) as QuizHistoryResponse;
+}
+
+export async function listPublicQuizzesApi(filters: {
+  subject?: string;
+  grade?: string;
+  search?: string;
+} = {}): Promise<PublicQuizSummary[]> {
+  const params = new URLSearchParams();
+  if (filters.subject) params.set('subject', filters.subject);
+  if (filters.grade) params.set('grade', filters.grade);
+  if (filters.search) params.set('search', filters.search);
+  const query = params.toString();
+  const res = await fetch(`/api/quizzes/public${query ? `?${query}` : ''}`);
+  if (!res.ok) throw new Error(await readApiError(res, 'Không thể tải kho đề thi.'));
+  const data = (await res.json()) as { quizzes: PublicQuizSummary[] };
+  return data.quizzes;
+}
+
+export async function getPublicQuizApi(id: string): Promise<QuizSet> {
+  const res = await fetch(`/api/quizzes/public/${encodeURIComponent(id)}`);
+  if (!res.ok) throw new Error(await readApiError(res, 'Không thể tải đề thi.'));
+  const data = (await res.json()) as { quizSet: QuizSet };
+  return data.quizSet;
+}
+
+export async function submitPublicQuizAttemptApi(
+  quizId: string,
+  attempt: QuizAttempt,
+  visitorId: string | null
+): Promise<QuizAttemptRecord> {
+  const res = await fetch(`/api/quizzes/${encodeURIComponent(quizId)}/submit`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ attempt, visitorId }),
+  });
+  if (!res.ok) throw new Error(await readApiError(res, 'Không thể lưu kết quả làm bài.'));
+  const data = (await res.json()) as { record: QuizAttemptRecord };
+  return data.record;
+}
+
+export async function saveQuizApi(quizSet: QuizSet): Promise<QuizSet> {
+  const res = await fetch('/api/quizzes', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ quizSet }),
+  });
+  if (!res.ok) throw new Error(await readApiError(res, 'Không thể lưu bộ đề.'));
+  const data = (await res.json()) as { quizSet: QuizSet };
+  return data.quizSet;
+}
+
+export async function getAdminOverviewApi(): Promise<AdminOverview> {
+  const res = await fetch('/api/admin/overview');
+  if (!res.ok) throw new Error(await readApiError(res, 'Không thể tải thống kê quản trị.'));
+  const data = (await res.json()) as { overview: AdminOverview };
+  return data.overview;
+}
+
+export async function listAdminUsersApi(): Promise<AdminUserStats[]> {
+  const res = await fetch('/api/admin/users');
+  if (!res.ok) throw new Error(await readApiError(res, 'Không thể tải tài khoản.'));
+  const data = (await res.json()) as { users: AdminUserStats[] };
+  return data.users;
+}
+
+export async function listAdminQuizStatsApi(): Promise<AdminQuizStats[]> {
+  const res = await fetch('/api/admin/quizzes-stats');
+  if (!res.ok) throw new Error(await readApiError(res, 'Không thể tải thống kê đề thi.'));
+  const data = (await res.json()) as { quizzes: AdminQuizStats[] };
+  return data.quizzes;
+}
+
+export async function listAdminAttemptsApi(): Promise<AdminAttemptStats[]> {
+  const res = await fetch('/api/admin/attempts');
+  if (!res.ok) throw new Error(await readApiError(res, 'Không thể tải lịch sử làm bài.'));
+  const data = (await res.json()) as { attempts: AdminAttemptStats[] };
+  return data.attempts;
+}
+
+export async function setQuizVisibilityApi(id: string, isPublic: boolean): Promise<void> {
+  const res = await fetch(`/api/admin/quizzes/${encodeURIComponent(id)}/visibility`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ isPublic }),
+  });
+  if (!res.ok) throw new Error(await readApiError(res, 'Không thể cập nhật trạng thái đề.'));
+}
+
+export async function deleteQuizApi(id: string): Promise<void> {
+  const res = await fetch(`/api/admin/quizzes/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) throw new Error(await readApiError(res, 'Không thể xóa đề thi.'));
 }
 
 /**

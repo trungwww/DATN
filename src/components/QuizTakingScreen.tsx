@@ -6,9 +6,11 @@ import { QuestionDiagram } from './QuestionDiagram';
 
 interface QuizTakingScreenProps {
   quizSet: QuizSet;
-  onSubmitQuiz: (attempt: QuizAttempt) => void;
+  onSubmitQuiz: (attempt: QuizAttempt) => Promise<boolean | void> | boolean | void;
   onExitQuiz: () => void;
   attemptType?: 'quiz' | 'review';
+  submitError?: string | null;
+  isSubmitting?: boolean;
 }
 
 export const QuizTakingScreen: React.FC<QuizTakingScreenProps> = ({
@@ -16,6 +18,8 @@ export const QuizTakingScreen: React.FC<QuizTakingScreenProps> = ({
   onSubmitQuiz,
   onExitQuiz,
   attemptType = 'quiz',
+  submitError,
+  isSubmitting = false,
 }) => {
   const [currentIndex, setCurrentIndex] = useState<number>(0);
   const [answers, setAnswers] = useState<Record<string, 'A' | 'B' | 'C' | 'D'>>({});
@@ -24,7 +28,7 @@ export const QuizTakingScreen: React.FC<QuizTakingScreenProps> = ({
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [showSubmitModal, setShowSubmitModal] = useState<boolean>(false);
   const [startTime] = useState<number>(Date.now());
-  const finishHandlerRef = useRef<(forced: boolean) => void>(() => undefined);
+  const finishHandlerRef = useRef<(forced: boolean) => void | Promise<void>>(() => undefined);
   const hasFinishedRef = useRef(false);
 
   const currentQuestion = quizSet.questions[currentIndex];
@@ -75,7 +79,7 @@ export const QuizTakingScreen: React.FC<QuizTakingScreenProps> = ({
     }));
   };
 
-  const handleFinish = (forced: boolean = false) => {
+  const handleFinish = async (forced: boolean = false) => {
     if (hasFinishedRef.current) return;
     hasFinishedRef.current = true;
     setShowSubmitModal(false);
@@ -143,7 +147,13 @@ export const QuizTakingScreen: React.FC<QuizTakingScreenProps> = ({
       ],
     };
 
-    onSubmitQuiz(attempt);
+    try {
+      const submitted = await onSubmitQuiz(attempt);
+      if (submitted === false) hasFinishedRef.current = false;
+    } catch (error) {
+      hasFinishedRef.current = false;
+      throw error;
+    }
   };
 
   useEffect(() => {
@@ -224,14 +234,21 @@ export const QuizTakingScreen: React.FC<QuizTakingScreenProps> = ({
             <button
               onClick={() => setShowSubmitModal(true)}
               id="btn-submit-exam-top"
-              className="px-4 py-1.5 text-xs sm:text-sm font-bold bg-[#15803d] hover:bg-[#166534] text-white rounded-lg shadow-xs transition-all flex items-center gap-1"
+              disabled={isSubmitting}
+              className="px-4 py-1.5 text-xs sm:text-sm font-bold bg-[#15803d] hover:bg-[#166534] text-white rounded-lg shadow-xs transition-all flex items-center gap-1 disabled:cursor-wait disabled:opacity-60"
             >
               <span className="material-symbols-outlined text-[16px]">done_all</span>
-              <span>Nộp bài</span>
+              <span>{isSubmitting ? 'Đang nộp...' : 'Nộp bài'}</span>
             </button>
           </div>
         </div>
       </div>
+
+      {submitError && (
+        <div role="alert" className="mx-4 mt-4 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 sm:mx-8 lg:mx-12">
+          {submitError}
+        </div>
+      )}
 
       {/* Main Content Area */}
       <div className="w-full px-4 sm:px-8 lg:px-12 pt-6 grid grid-cols-1 lg:grid-cols-4 gap-6">
@@ -468,9 +485,10 @@ export const QuizTakingScreen: React.FC<QuizTakingScreenProps> = ({
               <button
                 onClick={() => handleFinish(false)}
                 id="btn-confirm-submit"
-                className="flex-1 py-2.5 rounded-xl bg-[#15803d] hover:bg-[#166534] text-white text-xs font-bold shadow-md shadow-[#15803d]/25 transition-all"
+                disabled={isSubmitting}
+                className="flex-1 py-2.5 rounded-xl bg-[#15803d] hover:bg-[#166534] text-white text-xs font-bold shadow-md shadow-[#15803d]/25 transition-all disabled:cursor-wait disabled:opacity-60"
               >
-                Nộp bài ngay
+                {isSubmitting ? 'Đang nộp...' : 'Nộp bài ngay'}
               </button>
             </div>
           </div>

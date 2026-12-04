@@ -62,6 +62,13 @@ export const Footer: React.FC<FooterProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => onNavigate('public-quizzes')}
+            className="hover:text-[#15803d] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Kho đề thi
+          </button>
+          <button
+            type="button"
             onClick={() => onNavigate('quiz-detail')}
             className="hover:text-[#15803d] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
