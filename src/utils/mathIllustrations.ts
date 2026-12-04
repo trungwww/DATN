@@ -4,6 +4,51 @@ export function getMathIllustrationFallback(questionText: string): QuestionIllus
   if (/(?:khối|hình)\s+chóp/i.test(questionText)) {
     const hasTriangularBase =
       /S\s*[.,]?\s*ABC\b|đáy\s+ABC\b/i.test(questionText);
+    const isRightTriangleAtB = /tam giác vuông tại B/i.test(questionText);
+    const isEquilateralBase = /tam giác đều/i.test(questionText);
+    const hasPerpendicularHeight =
+      /SA\s*(?:vuông\s+góc|\\perp|⊥).*?(?:mặt\s+phẳng|đáy|ABC)/iu.test(questionText);
+    const apex = isRightTriangleAtB
+      ? hasPerpendicularHeight
+        ? { x: 85, y: 40 }
+        : { x: 165, y: 35 }
+      : hasPerpendicularHeight
+        ? { x: 105, y: 40 }
+        : { x: 200, y: 35 };
+    const base = isRightTriangleAtB
+      ? { a: { x: 85, y: 180 }, b: { x: 285, y: 180 }, c: { x: 285, y: 80 } }
+      : isEquilateralBase
+        ? { a: { x: 105, y: 180 }, b: { x: 295, y: 180 }, c: { x: 200, y: 75 } }
+        : { a: { x: 105, y: 180 }, b: { x: 295, y: 180 }, c: { x: 215, y: 90 } };
+    const rightAngleMarkers = [
+      isRightTriangleAtB ? 'M265 180 L265 160 L285 160' : '',
+      hasPerpendicularHeight
+        ? `M${base.a.x} ${base.a.y - 20} L${base.a.x + 20} ${base.a.y - 20} L${base.a.x + 20} ${base.a.y}`
+        : '',
+    ]
+      .filter(Boolean)
+      .map((path) => `<path d="${path}"/>`)
+      .join('');
+    const relationLabel = hasPerpendicularHeight
+      ? '<text x="150" y="226">SA ⟂ (ABC)</text>'
+      : '';
+    const lengthLabel = (segment: string): string => {
+      const measurement = questionText.match(
+        new RegExp(`\\b${segment}\\s*=\\s*(\\d+(?:[.,]\\d+)?)?\\s*a\\b`, 'iu')
+      );
+      if (measurement) return `${measurement[1] || ''}a`;
+      if (segment === 'AB' && isEquilateralBase && /tam giác đều\s+cạnh\s+a/iu.test(questionText)) {
+        return 'a';
+      }
+      return '';
+    };
+    const dimensionLabels = [
+      lengthLabel('AB') ? `<text x="190" y="205">${lengthLabel('AB')}</text>` : '',
+      lengthLabel('BC') ? `<text x="${base.b.x + 8}" y="${(base.b.y + base.c.y) / 2}">${lengthLabel('BC')}</text>` : '',
+      lengthLabel('SA') ? `<text x="${Math.min(apex.x, base.a.x) - 25}" y="${(apex.y + base.a.y) / 2}">${lengthLabel('SA')}</text>` : '',
+    ]
+      .filter(Boolean)
+      .join('');
 
     return {
       needsImage: true,
@@ -12,12 +57,15 @@ export function getMathIllustrationFallback(questionText: string): QuestionIllus
       diagramSvg: hasTriangularBase
         ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 250">
 <g fill="none" stroke="#1e293b" stroke-width="2">
-<path d="M75 190 L325 190 L200 112 Z"/>
-<path d="M200 40 L75 190 M200 40 L325 190 M200 40 L200 112"/>
+<path d="M${base.a.x} ${base.a.y} L${base.b.x} ${base.b.y} L${base.c.x} ${base.c.y} Z"/>
+<path d="M${apex.x} ${apex.y} L${base.a.x} ${base.a.y} M${apex.x} ${apex.y} L${base.b.x} ${base.b.y} M${apex.x} ${apex.y} L${base.c.x} ${base.c.y}"/>
+${rightAngleMarkers}
 </g>
 <g fill="#1e293b" font-family="sans-serif" font-size="15px">
-<text x="58" y="207">A</text><text x="328" y="207">B</text>
-<text x="196" y="108">C</text><text x="205" y="39">S</text>
+<text x="${base.a.x - 17}" y="${base.a.y + 18}">A</text><text x="${base.b.x + 4}" y="${base.b.y + 18}">B</text>
+<text x="${base.c.x + 4}" y="${base.c.y - 2}">C</text><text x="${apex.x - 7}" y="${apex.y - 2}">S</text>
+${relationLabel}
+${dimensionLabels}
 </g>
 </svg>`
         : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 250">

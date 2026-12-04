@@ -273,6 +273,81 @@ test('generated question validation rejects truncated answers, junk distractors,
   assert.match(validateGeneratedQuestion(falseQuote, [chunk]).reason || '', /không nằm nguyên văn/);
 });
 
+test('generated validation rejects an incorrect volume for a right-triangular pyramid', () => {
+  const questionText =
+    'Cho hình chóp S.ABC có đáy ABC là tam giác vuông tại B, AB = a, BC = 2a. Cạnh bên SA vuông góc với mặt phẳng đáy và SA = 3a. Tính thể tích V của khối chóp S.ABC.';
+  const chunk: DocumentChunk = {
+    id: 'chunk-pyramid',
+    documentId: 'doc-1',
+    chapterId: 'chapter-1',
+    chapterTitle: 'Chương 1 – Hình học',
+    sectionId: 'section-1',
+    sectionTitle: '1.1 Thể tích khối chóp',
+    pageNumber: 1,
+    content: questionText,
+  };
+  const question = {
+    questionText,
+    options: [
+      { key: 'A', text: String.raw`V = \frac{2a^3}{3}` },
+      { key: 'B', text: String.raw`V = 2a^3` },
+      { key: 'C', text: String.raw`V = a^3` },
+      { key: 'D', text: String.raw`V = 3a^3` },
+    ],
+    correctAnswer: 'A',
+    explanation: 'Thể tích khối chóp được tính bằng một phần ba diện tích đáy nhân chiều cao.',
+    difficulty: 'medium',
+    topic: 'Thể tích khối chóp',
+    source_chunk_id: chunk.id,
+    source_quote: questionText,
+  };
+
+  assert.match(
+    validateGeneratedQuestion(question, [chunk]).reason || '',
+    /không khớp với thể tích/
+  );
+  assert.equal(
+    validateGeneratedQuestion({ ...question, correctAnswer: 'C' }, [chunk]).valid,
+    true
+  );
+});
+
+test('generated validation checks equilateral triangular pyramid volume with a radical', () => {
+  const questionText =
+    'Cho hình chóp S.ABC có đáy ABC là tam giác đều cạnh a, SA vuông góc với mặt phẳng đáy và SA = a. Tính thể tích V của khối chóp S.ABC.';
+  const chunk: DocumentChunk = {
+    id: 'chunk-equilateral',
+    documentId: 'doc-1',
+    chapterId: 'chapter-1',
+    chapterTitle: 'Chương 1 – Hình học',
+    sectionId: 'section-1',
+    sectionTitle: '1.1 Thể tích khối chóp',
+    pageNumber: 1,
+    content: questionText,
+  };
+  const question = {
+    questionText,
+    options: [
+      { key: 'A', text: String.raw`V = \frac{a^3\sqrt{3}}{3}` },
+      { key: 'B', text: String.raw`V = \frac{a^3\sqrt{3}}{12}` },
+      { key: 'C', text: String.raw`V = \frac{a^3\sqrt{3}}{4}` },
+      { key: 'D', text: String.raw`V = \frac{a^3}{6}` },
+    ],
+    correctAnswer: 'B',
+    explanation: 'Thể tích bằng một phần ba diện tích tam giác đáy nhân chiều cao SA.',
+    difficulty: 'medium',
+    topic: 'Thể tích khối chóp',
+    source_chunk_id: chunk.id,
+    source_quote: questionText,
+  };
+
+  assert.equal(validateGeneratedQuestion(question, [chunk]).valid, true);
+  assert.match(
+    validateGeneratedQuestion({ ...question, correctAnswer: 'A' }, [chunk]).reason || '',
+    /không khớp với thể tích/
+  );
+});
+
 test('question validation accepts an SVG illustration when TikZ is not present', () => {
   const validation = validateQuestion({
     id: 'question-svg',

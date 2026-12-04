@@ -13,6 +13,7 @@ import {
   extractJsonFromText,
 } from '../geminiClient';
 import { sanitizeTikzCode } from '../../src/utils/tikzValidation';
+import { getMathIllustrationFallback } from '../../src/utils/mathIllustrations';
 import { findBestSourceChunk } from '../sourceMatcher';
 import { sanitizeDiagramSvg } from '../svgSanitizer';
 
@@ -214,8 +215,11 @@ function mapRawItemToQuestion(
   });
   const tikzCode =
     sanitizeTikzCode(item.tikz_code) || sanitizeTikzCode(item.illustration?.tikzCode);
-  const diagramSvg = sanitizeDiagramSvg(item.diagramSvg);
-  if (item.diagramSvg != null && !diagramSvg) {
+  const questionText = (item.question || item.questionText || '').trim();
+  const sanitizedDiagramSvg = sanitizeDiagramSvg(item.diagramSvg);
+  const diagramSvg =
+    getMathIllustrationFallback(questionText)?.diagramSvg || sanitizedDiagramSvg;
+  if (item.diagramSvg != null && !sanitizedDiagramSvg) {
     console.warn(`[QuizAI][generate-questions] Loại SVG không hợp lệ ở câu ${idx + 1}.`);
   }
   const chapter = matchedChunk?.chunk.chapterTitle || requestedChapter;
@@ -233,7 +237,7 @@ function mapRawItemToQuestion(
   return {
     id: `q-aitext-${Date.now()}-${idx + 1}-${Math.random().toString(36).slice(2, 6)}`,
     questionNumber: idx + 1,
-    questionText: (item.question || item.questionText || '').trim(),
+    questionText,
     options,
     correctAnswer,
     explanation: (item.explanation || '').trim(),
@@ -367,7 +371,7 @@ QUY TẮC BẮT BUỘC:
     hasExplicitDiagramRequest
       ? 'Người dùng yêu cầu hình minh họa: bắt buộc tạo ít nhất một câu vận dụng có hình; mọi câu cần đọc hình để trả lời phải có diagramSvg không null (chỉ có tikz_code là chưa đủ).'
       : 'Chỉ để diagramSvg null với câu lý thuyết không cần hình; không được bỏ hình ở câu hỏi yêu cầu quan sát hoặc suy luận không gian.'
-  } Chỉ dùng dữ kiện có trong câu hỏi và tài liệu, không tự thêm điểm, quan hệ, kích thước hay giả thiết làm thay đổi đáp án. Với khối đa diện (lăng trụ, hình chóp, tứ diện), vẽ phối cảnh 3D, ghi đúng tên các đỉnh xuất hiện trong đề, thể hiện cạnh đáy và cạnh bên. Với khối tròn xoay (nón, trụ, cầu), vẽ phối cảnh 3D hoặc mặt cắt trục phù hợp; ghi r, h, l, O, R khi đại lượng đó có liên quan và được xác định trong câu hỏi. Với bài Oxyz, vẽ các trục Oxyz và biểu diễn đúng các điểm, vectơ, mặt phẳng hoặc đường thẳng được nêu. Nếu đề không đủ dữ kiện để vẽ chính xác, không được bịa hình; đặt diagramSvg: null và không yêu cầu người học suy luận từ hình. SVG phải hoàn chỉnh tự chứa dạng <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 250">...</svg>, nền trong suốt, nét stroke="#1e293b" stroke-width="2", chú thích bằng thẻ <text> cỡ 14px-16px, không chồng nét và không vượt viewBox. Không dùng thẻ image, tài nguyên/liên kết ngoài, script, style hoặc animation; chỉ dùng phần tử SVG đơn giản (path, line, circle, rect, ellipse, polygon, polyline, text, g, defs, marker, gradient, stop). Không thay đổi dữ kiện chuyên môn so với câu hỏi và tài liệu.
+  } Chỉ dùng dữ kiện có trong câu hỏi và tài liệu, không tự thêm điểm, quan hệ, kích thước hay giả thiết làm thay đổi đáp án. Với khối đa diện (lăng trụ, hình chóp, tứ diện), vẽ phối cảnh 3D, ghi đúng tên các đỉnh xuất hiện trong đề, thể hiện cạnh đáy và cạnh bên. Với khối tròn xoay (nón, trụ, cầu), vẽ phối cảnh 3D hoặc mặt cắt trục phù hợp; ghi r, h, l, O, R khi đại lượng đó có liên quan và được xác định trong câu hỏi. Với bài Oxyz, vẽ các trục Oxyz và biểu diễn đúng các điểm, vectơ, mặt phẳng hoặc đường thẳng được nêu. Nếu đề không đủ dữ kiện để vẽ chính xác, không được bịa hình; đặt diagramSvg: null và không yêu cầu người học suy luận từ hình. SVG phải hoàn chỉnh tự chứa dạng <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 250">...</svg>, nền trong suốt, nét stroke="#1e293b" stroke-width="2", chú thích bằng thẻ <text> cỡ 14px-16px, không chồng nét và không vượt viewBox. Không dùng thẻ image, tài nguyên/liên kết ngoài, script, style hoặc animation; chỉ dùng phần tử SVG đơn giản (path, line, circle, rect, ellipse, polygon, polyline, text, g, defs, marker, gradient, stop). Không thay đổi dữ kiện chuyên môn so với câu hỏi. Trước khi trả lời, hãy tự giải độc lập từng câu tính toán, thay dữ kiện vào công thức và kiểm tra đáp án đã chọn trùng chính xác với kết quả; giải thích phải thể hiện phép tính đủ để đối chiếu. Kiểm tra hình riêng với đề: đúng các đỉnh, vị trí góc vuông và quan hệ vuông góc; không tự vẽ đường cao hoặc quan hệ hình học không được nêu.
 11. ${
     requiresApplication
       ? 'Với câu Thông hiểu/Vận dụng, không hỏi định nghĩa suông. Hãy tạo câu yêu cầu tính toán hoặc phân tích tình huống cụ thể; riêng Toán có thể cho hàm số cụ thể (ví dụ y = x^3 - 3x + 2) để hỏi cực trị, tọa độ điểm uốn hoặc đồ thị. Chỉ dùng dữ kiện phù hợp với kiến thức đã xác nhận.'

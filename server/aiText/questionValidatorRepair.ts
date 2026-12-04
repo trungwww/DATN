@@ -12,6 +12,7 @@ import {
 } from './aiTextQuestionGenerator';
 import { findBestSourceChunk } from '../sourceMatcher';
 import { shuffleAnswerOptions } from '../questionOptionShuffler';
+import { getPyramidVolumeAnswerIssue } from '../questionGenerator';
 
 export interface KnowledgeQuestionValidationResult {
   validQuestions: Question[];
@@ -144,6 +145,11 @@ export function validateSingleKnowledgeQuestion(
   if (!hasSingleCorrect) {
     issues.push('Thiếu một đáp án đúng duy nhất (A, B, C hoặc D).');
   }
+  const selectedOption = options.find((option) => option.key === q.correctAnswer);
+  const pyramidVolumeIssue = selectedOption
+    ? getPyramidVolumeAnswerIssue(q.questionText, selectedOption.text)
+    : undefined;
+  if (pyramidVolumeIssue) issues.push(pyramidVolumeIssue);
 
   // 4. Explanation present & coherent
   const explanationMatchesSource = Boolean(q.explanation && q.explanation.trim().length >= 15);

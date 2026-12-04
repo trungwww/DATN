@@ -28,7 +28,7 @@ test('renders inline math instead of leaving LaTeX delimiters visible', () => {
 test('renders SVG fallbacks for prism and pyramid questions without requiring TikZ', () => {
   const questions = [
     'Tính thể tích khối lăng trụ.',
-    'Cho hình chóp S.ABC có đáy ABC là tam giác đều. Tính thể tích.',
+    'Cho hình chóp S.ABC có đáy ABC là tam giác đều cạnh a, SA vuông góc với mặt phẳng đáy và SA = a. Tính thể tích.',
     'Cho hình chóp S.ABCD có đáy ABCD là hình vuông. Tính thể tích.',
   ];
 
@@ -42,6 +42,23 @@ test('renders SVG fallbacks for prism and pyramid questions without requiring Ti
   const triangularPyramid = getMathIllustrationFallback(questions[1]);
   assert.match(triangularPyramid?.diagramSvg ?? '', />C</);
   assert.doesNotMatch(triangularPyramid?.diagramSvg ?? '', />D</);
+  assert.match(triangularPyramid?.diagramSvg ?? '', /M105 180 L295 180 L200 75 Z/);
+  assert.match(triangularPyramid?.diagramSvg ?? '', /SA ⟂ \(ABC\)/);
+  assert.match(triangularPyramid?.diagramSvg ?? '', />a</);
+  assert.doesNotMatch(triangularPyramid?.diagramSvg ?? '', /stroke-dasharray/);
+
+  const rightPyramid = getMathIllustrationFallback(
+    'Cho hình chóp S.ABC có đáy ABC là tam giác vuông tại B, AB = a, BC = 2a. SA vuông góc với mặt phẳng đáy và SA = 3a.'
+  );
+  assert.match(rightPyramid?.diagramSvg ?? '', /M85 180 L285 180 L285 80 Z/);
+  assert.match(rightPyramid?.diagramSvg ?? '', /M265 180 L265 160 L285 160/);
+  assert.match(rightPyramid?.diagramSvg ?? '', />2a</);
+  assert.match(rightPyramid?.diagramSvg ?? '', />3a</);
+
+  const unspecifiedHeight = getMathIllustrationFallback(
+    'Cho hình chóp S.ABC có đáy ABC là tam giác đều cạnh a. Tính thể tích.'
+  );
+  assert.doesNotMatch(unspecifiedHeight?.diagramSvg ?? '', /SA ⟂|M105 160 L125 160/);
 
   const selectedIllustration = getQuestionIllustration(
     { needsImage: true, tikzCode: String.raw`\draw (0,0)--(1,1);` },
