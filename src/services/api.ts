@@ -525,7 +525,6 @@ async function consumeSsePost<T>(
 export async function parseAiRequestApi(params: {
   rawPrompt: string;
   quizTitle?: string;
-  questionCount?: number;
   difficultyMode?: DifficultyLevel;
 }): Promise<ParsedQuizRequest> {
   const res = await fetch('/api/ai/parse-request', {

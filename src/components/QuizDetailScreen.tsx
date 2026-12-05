@@ -14,6 +14,7 @@ interface QuizDetailScreenProps {
   onStartQuiz: () => void;
   onEditQuestions: () => void;
   onBackToUpload: () => void;
+  backLabel?: string;
   onDeleteQuestion?: (questionId: string) => void;
 }
 
@@ -22,6 +23,7 @@ export const QuizDetailScreen: React.FC<QuizDetailScreenProps> = ({
   onStartQuiz,
   onEditQuestions,
   onBackToUpload,
+  backLabel = 'Quay lại trang tải tài liệu',
 }) => {
   const [filterDifficulty, setFilterDifficulty] = useState<string>('all');
   const [filterChapter, setFilterChapter] = useState<string>('all');
@@ -114,7 +116,7 @@ export const QuizDetailScreen: React.FC<QuizDetailScreenProps> = ({
           className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-600 hover:text-indigo-600 transition-colors"
         >
           <span className="material-symbols-outlined text-[18px]">arrow_back</span>
-          <span>Quay lại trang tải tài liệu</span>
+          <span>{backLabel}</span>
         </button>
 
         {copiedNotification && (

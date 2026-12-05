@@ -4,7 +4,7 @@ import { sanitizeDiagramSvg } from './svgSanitizer';
 
 test('SVG sanitizer preserves diagram shapes and labels while removing active content', () => {
   const sanitized = sanitizeDiagramSvg(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 250" onload="alert(1)">' +
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 280" onload="alert(1)">' +
       '<line x1="20" y1="30" x2="180" y2="30" stroke="#1e293b" stroke-width="2"/>' +
       '<text x="20" y="60" font-size="15px">A &amp; B</text>' +
       '<script>alert(1)</script><iframe src="https://example.com"/>' +
@@ -14,7 +14,7 @@ test('SVG sanitizer preserves diagram shapes and labels while removing active co
   );
 
   assert.ok(sanitized);
-  assert.match(sanitized, /<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 400 250">/);
+  assert.match(sanitized, /<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 420 280" preserveAspectRatio="xMidYMid meet">/);
   assert.match(sanitized, /<line\b/);
   assert.match(sanitized, /<text\b[^>]*>A &amp; B<\/text>/);
   assert.match(sanitized, /<path\b/);
@@ -47,6 +47,19 @@ test('SVG sanitizer enforces readable diagram strokes and label sizes', () => {
   );
 
   assert.ok(sanitized);
-  assert.match(sanitized, /<line\b[^>]*stroke="#1e293b"[^>]*stroke-width="2"/);
-  assert.match(sanitized, /<text\b[^>]*font-size="15px"/);
+  assert.match(sanitized, /<line\b[^>]*stroke="#0f172a"[^>]*stroke-width="2"/);
+  assert.match(sanitized, /<text\b[^>]*font-family="sans-serif"[^>]*font-size="14"[^>]*font-weight="600"[^>]*fill="#0f172a"/);
+});
+
+test('SVG sanitizer preserves safe local markers for diagram arrows', () => {
+  const sanitized = sanitizeDiagramSvg(
+    '<svg xmlns="http://www.w3.org/2000/svg"><defs>' +
+      '<marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">' +
+      '<path d="M 0 0 L 10 5 L 0 10 z" fill="#0f172a"/>' +
+      '</marker></defs><line x1="40" y1="100" x2="200" y2="100" marker-end="url(#arrow)"/></svg>'
+  );
+
+  assert.ok(sanitized);
+  assert.match(sanitized, /<marker\b[^>]*viewBox="0 0 10 10"/);
+  assert.match(sanitized, /marker-end="url\(#arrow\)"/);
 });

@@ -55,7 +55,6 @@ export const AiTextFlow: React.FC<AiTextFlowProps> = ({ onQuizCreated }) => {
   // Screen 1: Input state
   const [rawPrompt, setRawPrompt] = useState<string>('');
   const [quizTitle, setQuizTitle] = useState<string>('');
-  const [questionCountOverride, setQuestionCountOverride] = useState<string>('');
   const [difficultyOverride, setDifficultyOverride] = useState<DifficultyLevel | 'auto'>('auto');
   const [isParsing, setIsParsing] = useState<boolean>(false);
   const [stepError, setStepError] = useState<string | null>(null);
@@ -99,11 +98,9 @@ export const AiTextFlow: React.FC<AiTextFlowProps> = ({ onQuizCreated }) => {
     setStepError(null);
 
     try {
-      const parsedCount = questionCountOverride ? Number(questionCountOverride) : undefined;
       const result = await parseAiRequestApi({
         rawPrompt: rawPrompt.trim(),
         quizTitle: quizTitle.trim() || undefined,
-        questionCount: parsedCount && parsedCount > 0 ? parsedCount : undefined,
         difficultyMode: difficultyOverride === 'auto' ? undefined : difficultyOverride,
       });
 
@@ -122,7 +119,12 @@ export const AiTextFlow: React.FC<AiTextFlowProps> = ({ onQuizCreated }) => {
     value: number
   ) => {
     if (!parsedRequest) return;
-    const safeVal = Math.max(0, Math.min(50, Math.round(value || 0)));
+    const otherCount =
+      parsedRequest.difficulty.easy +
+      parsedRequest.difficulty.medium +
+      parsedRequest.difficulty.hard -
+      parsedRequest.difficulty[field];
+    const safeVal = Math.max(0, Math.min(50 - otherCount, Math.round(value || 0)));
     const nextDiff = {
       ...parsedRequest.difficulty,
       [field]: safeVal,
@@ -362,7 +364,7 @@ export const AiTextFlow: React.FC<AiTextFlowProps> = ({ onQuizCreated }) => {
                 if (stepError) setStepError(null);
               }}
               rows={4}
-              placeholder="Ví dụ: Tạo 25 câu về mạng máy tính cho sinh viên CNTT, gồm 10 câu dễ, 10 câu trung bình và 5 câu khó, có giải thích chi tiết..."
+              placeholder="Nhập chủ đề và số lượng câu hỏi muốn tạo. Ví dụ: Tạo 15 câu trắc nghiệm Vật lí 12 về dao động điều hòa..."
               className="w-full p-4 text-sm text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-indigo-600 focus:bg-white transition-all resize-y leading-relaxed"
             />
 
@@ -388,7 +390,7 @@ export const AiTextFlow: React.FC<AiTextFlowProps> = ({ onQuizCreated }) => {
           </div>
 
           {/* Optional Overrides Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
             <div className="space-y-1.5">
               <label
                 htmlFor="ai-quiz-title-input"
@@ -403,25 +405,6 @@ export const AiTextFlow: React.FC<AiTextFlowProps> = ({ onQuizCreated }) => {
                 onChange={(e) => setQuizTitle(e.target.value)}
                 placeholder="Để trống AI tự đặt theo chủ đề"
                 className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-indigo-600"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="ai-question-count-input"
-                className="text-xs font-bold text-slate-700 block"
-              >
-                Số lượng câu hỏi (tùy chọn)
-              </label>
-              <input
-                id="ai-question-count-input"
-                type="number"
-                min={1}
-                max={50}
-                value={questionCountOverride}
-                onChange={(e) => setQuestionCountOverride(e.target.value)}
-                placeholder="Tự động nhận diện từ yêu cầu"
-                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-indigo-600 tabular-nums"
               />
             </div>
 

@@ -86,6 +86,7 @@ export interface ParsedQuizRequest {
   subject: string;
   audience: string;
   questionCount: number;
+  requireAllDiagrams?: boolean;
   difficultyMode: DifficultyLevel;
   difficulty: DifficultyDistribution;
   knowledgeAreas: string[];

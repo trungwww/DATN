@@ -16,7 +16,6 @@ import { normalizeQuizTitle } from '../../src/utils/quizTitle';
 export interface ParseRequestInput {
   rawPrompt: string;
   quizTitle?: string;
-  questionCount?: number;
   difficultyMode?: DifficultyLevel;
 }
 
@@ -103,6 +102,54 @@ export function balanceDifficultyDistribution(
   return { easy, medium, hard };
 }
 
+export function detectRequireAllDiagrams(...values: (string | undefined)[]): boolean {
+  const prompt = values.filter(Boolean).join(' ');
+  const explicitDiagramRequest =
+    /tất cả\s+(?:các\s+)?câu.{0,40}(?:hình|sơ\s*đồ)|mọi\s+câu.{0,40}(?:hình|sơ\s*đồ)|100\s*%\s*(?:câu.{0,20})?(?:có\s+)?(?:hình|sơ\s*đồ)|kèm\s+hình\s*vẽ(?:\s+minh\s*họa)?|có\s+sơ\s*đồ/iu.test(
+      prompt
+    );
+  const geometrySubject =
+    /toán.{0,30}hình\s*học|hình\s*học|geometry|geometric/iu.test(
+      prompt
+    );
+
+  return explicitDiagramRequest || geometrySubject;
+}
+
+function getRequestedQuestionCount(rawPrompt: string, aiQuestionCount?: number): number {
+  const directCount = rawPrompt.match(
+    /(\d+)\s*(?:câu(?:\s*hỏi)?|questions?)(?!\s*(?:dễ|trung\s*bình|khó|easy|medium|hard))/iu
+  );
+  if (directCount) {
+    return Math.max(1, Math.min(50, Math.round(Number(directCount[1]))));
+  }
+
+  const difficultyCounts = Array.from(
+    rawPrompt.matchAll(
+      /(?:(\d+)\s*(?:câu(?:\s*hỏi)?\s*)?(?:dễ|trung\s*bình|khó|easy|medium|hard)|(?:dễ|trung\s*bình|khó|easy|medium|hard)\s*[:=]?\s*(\d+))/giu
+    ),
+    (match) => Number(match[1] || match[2])
+  );
+  const distributionTotal = difficultyCounts.reduce((total, count) => total + count, 0);
+  const numberWords =
+    '(?:không|một|mốt|hai|ba|bốn|tư|năm|lăm|sáu|bảy|tám|chín|mười|mươi|chục|trăm)';
+  const hasWrittenQuestionCount = new RegExp(
+    `(?:${numberWords}\\s+){1,3}(?:câu(?:\\s+hỏi)?|questions?)`,
+    'iu'
+  ).test(rawPrompt);
+  const requestedCount =
+    distributionTotal > 0
+      ? distributionTotal
+      : hasWrittenQuestionCount &&
+          typeof aiQuestionCount === 'number' &&
+          Number.isFinite(aiQuestionCount) &&
+          aiQuestionCount > 0
+        ? aiQuestionCount
+        : 10;
+
+  return Math.max(1, Math.min(50, Math.round(requestedCount)));
+}
+
 export function normalizeParsedRequest(
   raw: RawAiParsedResponse,
   input: ParseRequestInput
@@ -112,21 +159,14 @@ export function normalizeParsedRequest(
   const subject = (raw.subject || topic).trim();
   const audience = (raw.audience || 'Học sinh / Sinh viên').trim();
 
-  // Respect explicit UI override if user provided a positive questionCount
-  const requestedCount =
-    typeof input.questionCount === 'number' && input.questionCount > 0
-      ? input.questionCount
-      : Number(raw.questionCount) || 10;
-  const questionCount = Math.max(1, Math.min(50, Math.round(requestedCount)));
+  const questionCount = getRequestedQuestionCount(trimmedPrompt, raw.questionCount);
 
   const effectiveMode: DifficultyLevel =
     input.difficultyMode && input.difficultyMode !== 'all'
       ? input.difficultyMode
       : raw.difficultyMode || 'medium';
 
-  // If user explicitly overrode count or mode without matching raw distribution, recompute cleanly
   const useSuggestedDist =
-    !(typeof input.questionCount === 'number' && input.questionCount > 0 && input.questionCount !== raw.questionCount) &&
     !(input.difficultyMode && input.difficultyMode !== 'all' && input.difficultyMode !== raw.difficultyMode);
 
   const difficulty = balanceDifficultyDistribution(
@@ -156,6 +196,11 @@ export function normalizeParsedRequest(
     normalizeQuizTitle(input.quizTitle || '') ||
     normalizeQuizTitle(raw.quizTitle || '') ||
     `Đề trắc nghiệm: ${topic}`;
+  const requireAllDiagrams = detectRequireAllDiagrams(
+    trimmedPrompt,
+    topic,
+    subject
+  );
 
   return {
     id: `req-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -165,6 +210,7 @@ export function normalizeParsedRequest(
     subject,
     audience,
     questionCount,
+    requireAllDiagrams,
     difficultyMode: effectiveMode,
     difficulty,
     knowledgeAreas,
@@ -194,16 +240,17 @@ Nhiệm vụ: Phân tích yêu cầu ngôn ngữ tự nhiên của người dùn
 
 Quy tắc bắt buộc:
 1. Hiểu linh hoạt mọi kiểu yêu cầu (ngắn như "Python", trung bình hoặc chi tiết với tỷ lệ câu dễ/trung bình/khó).
-2. Nếu người dùng nêu rõ số lượng từng mức độ (ví dụ: "10 dễ, 10 trung bình, 5 khó"), giữ đúng các con số đó và đặt questionCount = tổng của chúng.
-3. Nếu người dùng KHÔNG nêu số câu, mặc định questionCount = 10.
-4. Nếu người dùng KHÔNG nêu phân bổ độ khó, tự đề xuất phân bổ hợp lý sao cho easy + medium + hard = questionCount.
-5. Nếu người dùng KHÔNG nêu phạm vi kiến thức chi tiết, tự đề xuất 4-6 mảng kiến thức trọng tâm chuẩn học thuật cho chủ đề đó.
-6. Đặt needsWebResearch = false theo mặc định.
-7. Trả về JSON hợp lệ theo schema.`;
+2. Đọc kỹ yêu cầu gốc và lấy chính xác tổng số câu người dùng muốn tạo từ các cách diễn đạt như "5 câu", "tạo cho tôi 12 câu", "khoảng 20 câu". Không nhầm số lớp, năm học, chương hoặc các con số khác với số câu.
+3. Nếu có tổng số câu rõ ràng, questionCount phải bằng tổng đó; nếu đồng thời có phân bổ theo độ khó, giữ phân bổ nếu tổng khớp, nếu không thì phân bổ lại để đúng tổng.
+4. Nếu chỉ nêu số lượng theo từng mức độ (ví dụ: "10 câu dễ, 10 câu trung bình, 5 câu khó") mà không nêu tổng, đặt questionCount bằng tổng các mức đó.
+5. Nếu người dùng KHÔNG nêu số câu cụ thể, mặc định questionCount = 10.
+6. Nếu người dùng KHÔNG nêu phân bổ độ khó, tự đề xuất phân bổ hợp lý sao cho easy + medium + hard = questionCount.
+7. Nếu người dùng KHÔNG nêu phạm vi kiến thức chi tiết, tự đề xuất 4-6 mảng kiến thức trọng tâm chuẩn học thuật cho chủ đề đó.
+8. Đặt needsWebResearch = false theo mặc định.
+9. Trả về JSON hợp lệ theo schema.`;
 
   const userContext = `Yêu cầu gốc của người dùng: "${promptText}"
 ${input.quizTitle ? `Tên bộ đề người dùng nhập: "${input.quizTitle}"` : ''}
-${input.questionCount ? `Số câu người dùng chọn bổ sung: ${input.questionCount}` : ''}
 ${input.difficultyMode ? `Độ khó người dùng chọn bổ sung: ${input.difficultyMode}` : ''}`;
 
   const parsed = await callGeminiWithRetry<RawAiParsedResponse>({
@@ -225,7 +272,10 @@ ${input.difficultyMode ? `Độ khó người dùng chọn bổ sung: ${input.di
               topic: { type: Type.STRING, description: 'Chủ đề chính của đề thi.' },
               subject: { type: Type.STRING, description: 'Môn học hoặc lĩnh vực chuyên môn.' },
               audience: { type: Type.STRING, description: 'Đối tượng người học (ví dụ: Sinh viên năm nhất).' },
-              questionCount: { type: Type.INTEGER, description: 'Tổng số câu hỏi (1-50).' },
+              questionCount: {
+                type: Type.INTEGER,
+                description: 'Tổng số câu mà người dùng yêu cầu; mặc định 10 nếu không nêu, giới hạn 1-50.',
+              },
               difficultyMode: {
                 type: Type.STRING,
                 description: 'Một trong: easy, medium, hard, all.',

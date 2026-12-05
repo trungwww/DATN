@@ -106,7 +106,9 @@ function isSafeAttribute(name: string, value: string): boolean {
   }
 
   if (normalizedName === 'xmlns') return value === SVG_NAMESPACE;
-  if (normalizedName === 'viewbox') return /^0\s+0\s+400\s+250$/.test(value.trim());
+  if (normalizedName === 'viewbox') {
+    return /^0\s+0\s+[1-9]\d{0,3}\s+[1-9]\d{0,3}$/.test(value.trim());
+  }
   if (normalizedName === 'id') return /^[A-Za-z_][\w.-]{0,127}$/.test(value);
   if (normalizedName === 'd') {
     return /^[\s,.\dEe+\-MmZzLlHhVvCcSsQqTtAa]+$/.test(value);
@@ -173,11 +175,14 @@ function sanitizeElement(
   }
 
   if (['path', 'line', 'circle', 'rect', 'ellipse', 'polygon', 'polyline'].includes(element.localName)) {
-    element.setAttribute('stroke', '#1e293b');
+    element.setAttribute('stroke', '#0f172a');
     element.setAttribute('stroke-width', '2');
   }
-  if (['text', 'tspan'].includes(element.localName) && !element.hasAttribute('font-size')) {
-    element.setAttribute('font-size', '15px');
+  if (['text', 'tspan'].includes(element.localName)) {
+    element.setAttribute('font-family', 'sans-serif');
+    element.setAttribute('font-size', '14');
+    element.setAttribute('font-weight', '600');
+    element.setAttribute('fill', '#0f172a');
   }
 
   for (let index = element.childNodes.length - 1; index >= 0; index -= 1) {
@@ -224,7 +229,8 @@ export function sanitizeDiagramSvg(value: unknown): string | null {
 
   if (!sanitizeElement(root, 0, { value: 0 })) return null;
   root.setAttribute('xmlns', SVG_NAMESPACE);
-  root.setAttribute('viewBox', '0 0 400 250');
+  root.setAttribute('viewBox', '0 0 420 280');
+  root.setAttribute('preserveAspectRatio', 'xMidYMid meet');
 
   try {
     return new XMLSerializer().serializeToString(root);

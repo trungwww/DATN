@@ -33,6 +33,7 @@ export const ExportPaperModal: React.FC<ExportPaperModalProps> = ({
   const [previewHtml, setPreviewHtml] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isExportingDocx, setIsExportingDocx] = useState<boolean>(false);
+  const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<'config' | 'preview'>('config');
 
   useEffect(() => {
@@ -92,16 +93,88 @@ export const ExportPaperModal: React.FC<ExportPaperModalProps> = ({
       document.body.removeChild(link);
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } else {
-      // Export as HTML/PDF print file
-      const blob = new Blob([previewHtml], { type: 'text/html;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `DeThi_${config.examCode || '001'}_${normalizeQuizTitle(quizSet.title).replace(/[^a-zA-Z0-9_\u00C0-\u024F\u1E00-\u1EFF]/g, '_')}.html`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
+      setIsExportingPdf(true);
+      const renderFrame = document.createElement('iframe');
+      renderFrame.title = 'PDF render source';
+      renderFrame.setAttribute('aria-hidden', 'true');
+      renderFrame.style.cssText =
+        'position:fixed;left:-10000px;top:0;width:210mm;height:297mm;border:0;';
+
+      try {
+        const frameLoaded = new Promise<void>((resolve, reject) => {
+          renderFrame.addEventListener('load', () => resolve(), { once: true });
+          renderFrame.addEventListener(
+            'error',
+            () => reject(new Error('Không thể tải nội dung đề thi để xuất PDF.')),
+            { once: true }
+          );
+        });
+        renderFrame.srcdoc = previewHtml;
+        document.body.appendChild(renderFrame);
+        await frameLoaded;
+
+        const frameDocument = renderFrame.contentDocument;
+        if (!frameDocument?.body) {
+          throw new Error('Không thể đọc nội dung đề thi để xuất PDF.');
+        }
+
+        await frameDocument.fonts.ready;
+        await Promise.all(
+          Array.from(frameDocument.images).map(
+            (image) =>
+              image.complete
+                ? Promise.resolve()
+                : new Promise<void>((resolve, reject) => {
+                    image.addEventListener('load', () => resolve(), { once: true });
+                    image.addEventListener(
+                      'error',
+                      () => reject(new Error('Không thể tải hình trong đề thi.')),
+                      { once: true }
+                    );
+                  })
+          )
+        );
+        frameDocument.body.style.padding = '0';
+
+        const { default: html2pdf } = await import('html2pdf.js');
+        const filename = `DeThi_${config.examCode || '001'}_${normalizeQuizTitle(quizSet.title).replace(/[^a-zA-Z0-9_\u00C0-\u024F\u1E00-\u1EFF]/g, '_')}.pdf`;
+        type PdfOptions = NonNullable<Parameters<typeof html2pdf>[1]> & {
+          pagebreak: {
+            mode: Array<'css' | 'legacy'>;
+            before: string;
+            avoid: string;
+          };
+        };
+        const pdfOptions: PdfOptions = {
+          margin: [15, 15, 15, 15],
+          filename,
+          image: { type: 'jpeg', quality: 0.98 },
+          html2canvas: {
+            scale: 2,
+            useCORS: true,
+            backgroundColor: '#ffffff',
+          },
+          jsPDF: {
+            unit: 'mm',
+            format: 'a4',
+            orientation: 'portrait',
+          },
+          pagebreak: {
+            mode: ['css', 'legacy'],
+            before: '.page-break',
+            avoid: '.question-item',
+          },
+        };
+        await html2pdf()
+          .set(pdfOptions)
+          .from(frameDocument.body)
+          .save();
+      } catch (error) {
+        alert(error instanceof Error ? error.message : 'Lỗi khi tạo tệp PDF');
+      } finally {
+        renderFrame.remove();
+        setIsExportingPdf(false);
+      }
     }
   };
 
@@ -243,7 +316,7 @@ export const ExportPaperModal: React.FC<ExportPaperModalProps> = ({
                   />
                   <div>
                     <span className="block font-bold">PDF / In A4</span>
-                    <span className="text-[10px] text-slate-500 font-normal">Xem & In ngay</span>
+                    <span className="text-[10px] text-slate-500 font-normal">Tải PDF A4</span>
                   </div>
                 </label>
 
@@ -433,15 +506,17 @@ export const ExportPaperModal: React.FC<ExportPaperModalProps> = ({
 
             <button
               onClick={handleExport}
-              disabled={isExportingDocx}
+              disabled={isExportingDocx || isExportingPdf || isLoading}
               className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs flex items-center gap-2 shadow-xs transition-colors"
             >
-              {isExportingDocx ? (
+              {isExportingDocx || isExportingPdf ? (
                 <>
                   <span className="material-symbols-outlined text-[18px] animate-spin">
                     refresh
                   </span>
-                  <span>Đang tạo file DOCX...</span>
+                  <span>
+                    Đang tạo file {isExportingDocx ? 'DOCX' : 'PDF'}...
+                  </span>
                 </>
               ) : (
                 <>

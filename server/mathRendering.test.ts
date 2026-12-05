@@ -8,6 +8,7 @@ import {
   getMathIllustrationFallback,
   getQuestionIllustration,
 } from '../src/utils/mathIllustrations';
+import { sanitizeDiagramSvg } from './svgSanitizer';
 import { normalizeQuizTitle } from '../src/utils/quizTitle';
 import { sanitizeTikzCode } from '../src/utils/tikzValidation';
 
@@ -23,6 +24,55 @@ test('renders inline math instead of leaving LaTeX delimiters visible', () => {
   assert.match(markup, /class="katex"/);
   assert.match(markup, /<mfrac>/);
   assert.doesNotMatch(markup, /\$I/);
+});
+
+test('illustrates inscribed angles intercepting the same arc with shared chords', () => {
+  const illustration = getMathIllustrationFallback(
+    'Các góc nội tiếp cùng chắn một cung trong một đường tròn có tính chất gì?'
+  );
+  const svg = illustration?.diagramSvg ?? '';
+
+  assert.ok(illustration?.needsImage);
+  assert.match(svg, /viewBox="0 0 420 280"/);
+  assert.match(svg, /<circle cx="210" cy="140" r="94\.202"/);
+  assert.match(svg, /<line x1="135" y1="83" x2="285" y2="83"/);
+  assert.match(svg, /<line x1="135" y1="197" x2="285" y2="83"/);
+  assert.match(svg, /<line x1="135" y1="83" x2="285" y2="197"/);
+  assert.match(svg, /<line x1="135" y1="197" x2="285" y2="197"/);
+  assert.match(svg, /∠BEC = ∠BAC/);
+});
+
+test('uses chemistry-specific diagrams for common reaction questions', () => {
+  const examples = [
+    {
+      prompt:
+        'Khi đun nóng chất béo tristearin với dung dịch NaOH, hiện tượng và sản phẩm thu được sau phản ứng xà phòng hóa là gì?',
+      labels: ['Tristearin', 'Glycerol', 'Natri stearat'],
+    },
+    {
+      prompt:
+        'Khi cho dung dịch glucozơ tác dụng với dung dịch AgNO3 trong NH3 đun nóng, hiện tượng quan sát được ở thành ống nghiệm là gì?',
+      labels: ['Lớp Ag', 'Dung dịch', 'Đun nóng nhẹ'],
+    },
+    {
+      prompt:
+        'Phát biểu nào sau đây là đúng khi so sánh bản chất giữa phản ứng trùng hợp và trùng ngưng trong tổng hợp polime?',
+      labels: ['Trùng hợp', 'Trùng ngưng', 'CH₂=CH₂', 'H₂O'],
+    },
+    {
+      prompt:
+        'Khi nhúng một thanh sắt (Fe) sạch vào dung dịch đồng(II) sulfate (CuSO4), hiện tượng hóa học quan sát được là gì?',
+      labels: ['Fe + CuSO₄ → FeSO₄ + Cu', 'Cu bám đỏ nâu', 'FeSO₄ lục nhạt'],
+    },
+  ];
+
+  for (const { prompt, labels } of examples) {
+    const illustration = getMathIllustrationFallback(prompt);
+    const sanitized = sanitizeDiagramSvg(illustration?.diagramSvg);
+    assert.ok(sanitized);
+    assert.match(sanitized, /viewBox="0 0 420 280"/);
+    for (const label of labels) assert.ok(sanitized.includes(label), label);
+  }
 });
 
 test('renders SVG fallbacks for prism and pyramid questions without requiring TikZ', () => {

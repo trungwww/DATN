@@ -935,11 +935,10 @@ async function startServer() {
   // Step 2: Parse natural language request into normalized quiz specification
   app.post(['/api/ai/parse-request', '/api/ai/parse-request/'], async (req, res) => {
     try {
-      const { rawPrompt, quizTitle, questionCount, difficultyMode } = req.body || {};
+      const { rawPrompt, quizTitle, difficultyMode } = req.body || {};
       const parsed = await parseUserRequest({
         rawPrompt,
         quizTitle,
-        questionCount: questionCount ? Number(questionCount) : undefined,
         difficultyMode,
       });
       res.json(parsed);

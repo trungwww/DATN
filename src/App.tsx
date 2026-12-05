@@ -45,6 +45,24 @@ import { Footer } from './components/Footer';
 import { PublicQuizCatalogScreen } from './components/PublicQuizCatalogScreen';
 import { AdminDashboard } from './components/AdminDashboard';
 
+type LibraryReturnTab = 'quizzes' | 'history';
+
+const getLibraryReturnContext = (): LibraryReturnTab | null => {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('from') !== 'library') return null;
+  const tab = params.get('tab');
+  return tab === 'quizzes' || tab === 'history' ? tab : null;
+};
+
+const clearLibraryReturnContextFromUrl = () => {
+  const url = new URL(window.location.href);
+  if (url.searchParams.get('from') !== 'library') return;
+  url.searchParams.delete('from');
+  url.searchParams.delete('tab');
+  url.searchParams.delete('quizId');
+  window.history.replaceState({}, '', url);
+};
+
 function getOrCreateVisitorId(): string | null {
   try {
     const savedId = window.localStorage.getItem('quizai_visitor_id');
@@ -89,6 +107,9 @@ export default function App() {
   const [libraryInitialTab, setLibraryInitialTab] = useState<
     'documents' | 'quizzes' | 'history'
   >('documents');
+  const [libraryReturnTab, setLibraryReturnTab] = useState<LibraryReturnTab | null>(
+    getLibraryReturnContext
+  );
 
   const loadAccountData = async () => {
     const [records, savedQuizzes] = await Promise.all([
@@ -104,7 +125,40 @@ export default function App() {
       if (record.attemptType === 'quiz') quizzesById.set(record.quizSet.id, record.quizSet);
     }
     setAllQuizzes([...quizzesById.values()]);
+    const params = new URLSearchParams(window.location.search);
+    const returnTab = getLibraryReturnContext();
+    const quizId = params.get('quizId');
+    const restoredQuiz = quizId ? quizzesById.get(quizId) : undefined;
+    if (returnTab && restoredQuiz) {
+      setActiveQuizSet(restoredQuiz);
+      setActivePublicQuiz(false);
+      setActiveAttemptType('quiz');
+      setReviewSourceAttemptId(undefined);
+      setLibraryInitialTab(returnTab);
+      setLibraryReturnTab(returnTab);
+      setCurrentScreen('quiz-detail');
+    }
     setAccountDataError(null);
+  };
+
+  const setLibraryQuizReturnContext = (tab: LibraryReturnTab, quizId: string) => {
+    setLibraryReturnTab(tab);
+    const url = new URL(window.location.href);
+    url.searchParams.set('from', 'library');
+    url.searchParams.set('tab', tab);
+    url.searchParams.set('quizId', quizId);
+    window.history.pushState({}, '', url);
+  };
+
+  const handleBackFromQuizDetail = () => {
+    if (libraryReturnTab) {
+      setLibraryInitialTab(libraryReturnTab);
+      setCurrentScreen('library-history');
+      clearLibraryReturnContextFromUrl();
+      setLibraryReturnTab(null);
+      return;
+    }
+    setCurrentScreen('upload');
   };
 
   const checkCurrentSession = async () => {
@@ -233,6 +287,8 @@ export default function App() {
     setActivePublicQuiz(false);
     setActiveAttemptType('quiz');
     setReviewSourceAttemptId(undefined);
+    setLibraryReturnTab(null);
+    clearLibraryReturnContextFromUrl();
     setCurrentScreen('generating');
   };
 
@@ -256,6 +312,8 @@ export default function App() {
     setActivePublicQuiz(false);
     setActiveAttemptType('quiz');
     setReviewSourceAttemptId(undefined);
+    setLibraryReturnTab(null);
+    clearLibraryReturnContextFromUrl();
     setAllQuizzes((prev) => [savedQuiz, ...prev.filter((quiz) => quiz.id !== savedQuiz.id)]);
     setCurrentScreen('quiz-detail');
   };
@@ -414,6 +472,7 @@ export default function App() {
     setActivePublicQuiz(false);
     setActiveAttemptType('review');
     setReviewSourceAttemptId(record.attempt.id);
+    setLibraryReturnTab('history');
     setAttemptSaveError(null);
     setCurrentScreen('quiz-taking');
   };
@@ -570,6 +629,8 @@ export default function App() {
               setActivePublicQuiz(false);
               setActiveAttemptType('quiz');
               setReviewSourceAttemptId(undefined);
+              setLibraryReturnTab(null);
+              clearLibraryReturnContextFromUrl();
               setCurrentScreen('quiz-detail');
             }}
             onRegisterDocument={handleRegisterDocument}
@@ -613,6 +674,7 @@ export default function App() {
         {currentScreen === 'quiz-detail' && (
           <QuizDetailScreen
             quizSet={activeQuizSet}
+            backLabel={libraryReturnTab ? 'Quay lại kho tài liệu' : undefined}
             onStartQuiz={() => {
               setActivePublicQuiz(false);
               setActiveAttemptType('quiz');
@@ -620,7 +682,7 @@ export default function App() {
               setCurrentScreen('quiz-taking');
             }}
             onEditQuestions={() => setCurrentScreen('quiz-edit')}
-            onBackToUpload={() => setCurrentScreen('upload')}
+            onBackToUpload={handleBackFromQuizDetail}
           />
         )}
 
@@ -650,6 +712,8 @@ export default function App() {
             onBackToHome={() =>
               activePublicQuiz
                 ? setCurrentScreen('public-quizzes')
+                : libraryReturnTab
+                ? handleBackFromQuizDetail()
                 : activeAttemptType === 'review'
                 ? handleBackToHistory()
                 : setCurrentScreen('upload')
@@ -689,6 +753,7 @@ export default function App() {
               setActivePublicQuiz(false);
               setActiveAttemptType('quiz');
               setReviewSourceAttemptId(undefined);
+              setLibraryQuizReturnContext('quizzes', quiz.id);
               setCurrentScreen('quiz-detail');
             }}
             onSelectAttempt={(record) => {
@@ -696,6 +761,7 @@ export default function App() {
               setActiveQuizSet(record.quizSet);
               setActiveAttemptType(record.attemptType);
               setReviewSourceAttemptId(record.sourceAttemptId);
+              setLibraryReturnTab('history');
               setAttemptSaveError(null);
               setCurrentScreen('quiz-result');
             }}
@@ -729,6 +795,8 @@ export default function App() {
         onSelectQuiz={(quiz) => {
           setActiveQuizSet(quiz);
           setActivePublicQuiz(false);
+          setLibraryReturnTab(null);
+          clearLibraryReturnContextFromUrl();
           setCurrentScreen('quiz-detail');
         }}
       />}

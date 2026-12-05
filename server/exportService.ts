@@ -1,5 +1,6 @@
 import { QuizSet, ExamPaperConfig } from '../src/types';
 import { normalizeQuizTitle } from '../src/utils/quizTitle';
+import { sanitizeDiagramSvg } from './svgSanitizer';
 
 export function generatePaperExamHTML(
   quizSet: QuizSet,
@@ -27,11 +28,17 @@ export function generatePaperExamHTML(
   const questionsHtml = quizSet.questions
     .map((q, idx) => {
       const isTwoCol = columns === 2;
+      const diagramSvg = sanitizeDiagramSvg(q.diagramSvg);
       return `
         <div class="question-item" style="margin-bottom: 18px; page-break-inside: avoid; break-inside: avoid;">
           <div style="font-weight: 700; color: #111827; margin-bottom: 6px; line-height: 1.45;">
             <span>Câu ${idx + 1}.</span> ${escapeHtml(q.questionText)}
           </div>
+          ${
+            diagramSvg
+              ? `<div class="question-diagram">${diagramSvg}</div>`
+              : ''
+          }
           <div style="${
             isTwoCol
               ? 'display: grid; grid-template-columns: 1fr 1fr; gap: 8px;'
@@ -274,6 +281,20 @@ export function generatePaperExamHTML(
     .question-item {
       page-break-inside: avoid;
       break-inside: avoid;
+    }
+    .question-diagram {
+      display: flex;
+      justify-content: center;
+      margin: 8px 0;
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+    .question-diagram svg {
+      display: block;
+      width: 100%;
+      max-width: 420px;
+      height: auto;
+      aspect-ratio: 3 / 2;
     }
     .exam-footer {
       text-align: center;

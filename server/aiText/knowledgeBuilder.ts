@@ -341,7 +341,7 @@ export async function buildKnowledgeContent(
         .join('\n\n')
     : '';
 
-  const systemInstruction = hasWebSources
+  const baseSystemInstruction = hasWebSources
     ? `Bạn là Giảng viên Đại học và Kỹ sư biên soạn giáo trình.
 Nhiệm vụ: Tổng hợp tài liệu học tập có cấu trúc chặt chẽ (Chương -> Mục -> Khái niệm & Định nghĩa -> Giải thích -> Ví dụ -> Điểm trọng tâm) DỰA TRÊN nội dung thực tế của các nguồn web được cung cấp.
 Quy tắc bắt buộc:
@@ -356,6 +356,10 @@ Quy tắc bắt buộc:
 - Mỗi Mục bắt buộc có: Khái niệm & Định nghĩa rõ ràng, Nội dung giải thích chi tiết, Ví dụ minh họa thực tế, và Danh sách các kiến thức trọng tâm để tạo câu hỏi.
 - TUYỆT ĐỐI KHÔNG tự bịa đặt URL, tên trang web, hoặc trích dẫn tài liệu giả. Đặt sourceRefIds = [] và usedQuotes = [].
 - Ngôn ngữ trình bày: ${request.language}.`;
+  const systemInstruction = request.requireAllDiagrams
+    ? `${baseSystemInstruction}
+Mọi đơn vị kiến thức cần đủ chính xác về quan hệ, cấu trúc và dữ kiện để tạo hình minh họa riêng cho toàn bộ câu hỏi; không tạo dữ kiện không có trong nguồn.`
+    : baseSystemInstruction;
 
   const userPrompt = `Chủ đề: ${request.topic}
 Môn học / Lĩnh vực: ${request.subject}

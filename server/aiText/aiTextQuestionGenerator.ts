@@ -13,9 +13,13 @@ import {
   extractJsonFromText,
 } from '../geminiClient';
 import { sanitizeTikzCode } from '../../src/utils/tikzValidation';
-import { getMathIllustrationFallback } from '../../src/utils/mathIllustrations';
+import {
+  getMathIllustrationFallback,
+  hasDeterministicDiagramFallback,
+} from '../../src/utils/mathIllustrations';
 import { findBestSourceChunk } from '../sourceMatcher';
 import { sanitizeDiagramSvg } from '../svgSanitizer';
+import { detectRequireAllDiagrams } from './requestParser';
 
 export function buildExactMatrixFromRequest(pkg: KnowledgePackage): ExamMatrix {
   const { difficulty, questionCount } = pkg.request;
@@ -76,6 +80,7 @@ export function buildExactMatrixFromRequest(pkg: KnowledgePackage): ExamMatrix {
 
 interface RawGeneratedQuestionItem {
   question?: string;
+  diagramPlan?: string;
   questionText?: string;
   options?: { key?: string; text?: string }[];
   correct_answer?: string;
@@ -178,7 +183,8 @@ function getSectionSourceRefIds(
 function mapRawItemToQuestion(
   item: RawGeneratedQuestionItem,
   idx: number,
-  pkg: KnowledgePackage
+  pkg: KnowledgePackage,
+  requireAllDiagrams: boolean
 ): Question {
   const validKeys: ('A' | 'B' | 'C' | 'D')[] = ['A', 'B', 'C', 'D'];
   const rawOptions = Array.isArray(item.options) ? item.options : [];
@@ -217,8 +223,13 @@ function mapRawItemToQuestion(
     sanitizeTikzCode(item.tikz_code) || sanitizeTikzCode(item.illustration?.tikzCode);
   const questionText = (item.question || item.questionText || '').trim();
   const sanitizedDiagramSvg = sanitizeDiagramSvg(item.diagramSvg);
+  const fallbackDiagramSvg = sanitizeDiagramSvg(
+    getMathIllustrationFallback(questionText)?.diagramSvg
+  );
   const diagramSvg =
-    getMathIllustrationFallback(questionText)?.diagramSvg || sanitizedDiagramSvg;
+    requireAllDiagrams && !hasDeterministicDiagramFallback(questionText)
+      ? sanitizedDiagramSvg
+      : fallbackDiagramSvg || sanitizedDiagramSvg;
   if (item.diagramSvg != null && !sanitizedDiagramSvg) {
     console.warn(`[QuizAI][generate-questions] Loại SVG không hợp lệ ở câu ${idx + 1}.`);
   }
@@ -287,6 +298,133 @@ function mapRawItemToQuestion(
   };
 }
 
+function hasRenderableDiagramSvg(value: string | null | undefined): value is string {
+  return Boolean(
+    value &&
+      /<(?:path|line|circle|rect|polygon|ellipse)\b/i.test(value)
+  );
+}
+
+function attachDiagramSvg(question: Question, diagramSvg: string): void {
+  question.diagramSvg = diagramSvg;
+  question.illustration = {
+    ...question.illustration,
+    needsImage: true,
+    imageType: question.illustration?.imageType || 'diagram',
+    diagramSvg,
+    imagePrompt:
+      question.illustration?.imagePrompt || `Sơ đồ minh họa cho: ${question.questionText}`,
+    caption: question.illustration?.caption || `Minh họa: ${question.topic}`,
+  };
+}
+
+interface RawRepairedDiagram {
+  index?: number;
+  diagramPlan?: string;
+  diagramSvg?: string;
+}
+
+async function repairMissingDiagrams(
+  questions: Question[],
+  missingIndexes: number[],
+  pkg: KnowledgePackage
+): Promise<void> {
+  const missingQuestions = missingIndexes.map((index) => ({
+    index,
+    question: questions[index].questionText,
+    options: questions[index].options,
+    explanation: questions[index].explanation,
+    sourceText: questions[index].source.sourceText.slice(0, 1200),
+  }));
+  const response = await callGeminiWithRetry<RawRepairedDiagram[]>({
+    step: 'repair-diagrams',
+    timeoutMs: 45000,
+    maxRetries: 0,
+    fallbackModel: null,
+    fn: (ai, model) =>
+      ai.models.generateContent({
+        model,
+        contents: JSON.stringify(missingQuestions),
+        config: {
+          systemInstruction: `Bạn là chuyên gia tạo sơ đồ SVG cho câu hỏi trắc nghiệm (${pkg.request.subject}: ${pkg.request.topic}).
+Với MỖI phần tử đầu vào, trả về đúng một phần tử có cùng index, diagramPlan là mô tả ngắn gọn các điểm và tọa độ (không trình bày suy luận), diagramSvg là SVG hoàn chỉnh tương ứng chính xác với câu hỏi, đáp án và nguồn.
+Không được bịa dữ kiện. Dùng viewBox="0 0 420 280"; mọi nét vẽ nằm trong x=[40,380], y=[40,240]. Nhãn điểm đặt lệch 12-16px ra ngoài đỉnh, không đè nét và nằm trong khung; dùng font-family="sans-serif" font-size="14" font-weight="600" fill="#0f172a".
+Toán: cạnh thấy stroke="#0f172a" stroke-width="2", cạnh khuất nét đứt stroke-dasharray="5,5", góc vuông có dấu ô vuông nhỏ. Vật lí: mạch điện phải kín, điện trở và nguồn đúng ký hiệu, A/V nằm trong vòng tròn; lực dùng mũi tên từ trọng tâm; quang học có trục và thấu kính đúng ký hiệu. Hóa học: dụng cụ thí nghiệm hoặc công thức cấu tạo đúng liên kết; vòng benzen là lục giác đều có vòng tròn/liên kết đôi. Với xà phòng hóa chất béo, thể hiện đun nóng chất béo + NaOH tạo glycerol và muối natri của axit béo (xà phòng), không vẽ kết tủa sai. Với glucose và thuốc thử Tollens, vẽ bạc kim loại bám thành ống nghiệm, không thay bằng kết tủa bạc lắng đáy. So sánh trùng hợp/trùng ngưng phải nêu monome, mạch polyme và sự tách phân tử nhỏ ở trùng ngưng. Với Fe + CuSO₄, vẽ đồng đỏ nâu bám lên thanh sắt nhúng và dung dịch FeSO₄ xanh lục nhạt. Sinh học: chu trình/cấu trúc có bố cục đối xứng, chú thích rõ.
+Với hai góc nội tiếp cùng chắn một cung BC, đặt cả bốn điểm trên cùng đường tròn; hai đỉnh góc nằm cùng phía đối với dây BC, nối mỗi đỉnh với B và C, rồi đánh dấu hai góc bằng nhau (ví dụ ∠BEC và ∠BAC). Không đặt điểm ngoài đường tròn hoặc nối sai cặp dây.
+Chỉ dùng phần tử SVG đơn giản path, line, circle, rect, ellipse, polygon, polyline, text, g, defs, marker. Không dùng script, style, image, URL ngoài hoặc animation. Không bỏ diagramSvg, không để chuỗi rỗng. Trả JSON array đúng schema.`,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                index: { type: Type.INTEGER },
+                diagramPlan: { type: Type.STRING },
+                diagramSvg: { type: Type.STRING },
+              },
+              required: ['index', 'diagramPlan', 'diagramSvg'],
+            },
+          },
+        },
+      }),
+    transform: (result) => {
+      if (!result.text) {
+        throw new AiServiceError('AI không trả về SVG để vá các hình minh họa còn thiếu.', {
+          statusCode: 502,
+          code: 'EMPTY_DIAGRAM_REPAIR',
+          step: 'repair-diagrams',
+          retryable: false,
+        });
+      }
+      const parsed = extractJsonFromText<RawRepairedDiagram[]>(result.text, 'repair-diagrams');
+      if (!Array.isArray(parsed)) {
+        throw new AiServiceError('Kết quả vá hình minh họa không phải danh sách JSON hợp lệ.', {
+          statusCode: 422,
+          code: 'INVALID_DIAGRAM_REPAIR',
+          step: 'repair-diagrams',
+          retryable: false,
+        });
+      }
+      return parsed;
+    },
+  });
+
+  const repaired = new Map<number, string>();
+  for (const item of response) {
+    if (
+      typeof item.index !== 'number' ||
+      !missingIndexes.includes(item.index)
+    ) {
+      continue;
+    }
+    const diagramSvg = sanitizeDiagramSvg(item.diagramSvg);
+    if (hasRenderableDiagramSvg(diagramSvg)) repaired.set(item.index, diagramSvg);
+  }
+
+  for (const index of missingIndexes) {
+    const diagramSvg = repaired.get(index);
+    if (!diagramSvg) continue;
+    attachDiagramSvg(questions[index], diagramSvg);
+  }
+
+  const unresolved = missingIndexes.filter(
+    (index) => !hasRenderableDiagramSvg(questions[index].diagramSvg)
+  );
+  if (unresolved.length > 0) {
+    throw new AiServiceError(
+      `Không thể tạo SVG hợp lệ cho ${unresolved.length} câu hỏi sau một lần tự động vá.`,
+      {
+        statusCode: 422,
+        code: 'DIAGRAM_REPAIR_INCOMPLETE',
+        step: 'repair-diagrams',
+        retryable: false,
+      }
+    );
+  }
+
+}
+
 export async function generateQuestionsFromKnowledge(
   pkg: KnowledgePackage,
   matrix: ExamMatrix,
@@ -337,6 +475,9 @@ Phân bổ theo từng chương: ${JSON.stringify(
       : '';
 
   const userRequest = pkg.request.rawPrompt.trim();
+  const requireAllDiagrams =
+    Boolean(pkg.request.requireAllDiagrams) ||
+    detectRequireAllDiagrams(userRequest, pkg.request.topic, pkg.request.subject);
   const hasExplicitDiagramRequest =
     /(?:đồ\s*thị|biểu\s*đồ|hình\s*học|hình\s*vẽ|sơ\s*đồ|đồ\s*họa|mạch\s*điện|cơ\s*học|quang\s*học|công\s*thức\s*cấu\s*tạo|cấu\s*trúc\s*phân\s*tử|sơ\s*đồ\s*thí\s*nghiệm)/iu.test(
       userRequest
@@ -345,6 +486,7 @@ Phân bổ theo từng chương: ${JSON.stringify(
       userRequest
     );
   const requiresApplication =
+    requireAllDiagrams ||
     hasExplicitDiagramRequest ||
     (options.targetSlots
       ? options.targetSlots.some((slot) => slot.difficulty === 'medium' || slot.difficulty === 'hard')
@@ -352,6 +494,10 @@ Phân bổ theo từng chương: ${JSON.stringify(
 
   const systemInstruction = `Bạn là Chuyên gia Khảo thí thiết kế đề thi trắc nghiệm chuẩn đại học.
 Nhiệm vụ: Tạo câu hỏi trắc nghiệm 4 phương án (A, B, C, D) CHỈ DỰA TRÊN tài liệu học tập đã được xác nhận dưới đây.
+
+${requireAllDiagrams
+    ? 'CHẾ ĐỘ REQUIRE ALL DIAGRAMS: BẮT BUỘC 100% câu hỏi trong mảng JSON trả về phải có trường diagramSvg là SVG hợp lệ, có ít nhất một phần tử vẽ. TUYỆT ĐỐI KHÔNG để null, thiếu trường hoặc chuỗi rỗng ở bất kỳ câu nào.'
+    : ''}
 
 QUY TẮC BẮT BUỘC:
 1. Chỉ tạo câu hỏi nằm trong phạm vi kiến thức của tài liệu học tập đã biên soạn. Không tự ý bịa thêm kiến thức ngoài tài liệu.
@@ -371,7 +517,20 @@ QUY TẮC BẮT BUỘC:
     hasExplicitDiagramRequest
       ? 'Người dùng yêu cầu hình minh họa: bắt buộc tạo ít nhất một câu vận dụng có hình; mọi câu cần đọc hình để trả lời phải có diagramSvg không null (chỉ có tikz_code là chưa đủ).'
       : 'Chỉ để diagramSvg null với câu lý thuyết không cần hình; không được bỏ hình ở câu hỏi yêu cầu quan sát hoặc suy luận không gian.'
-  } Chỉ dùng dữ kiện có trong câu hỏi và tài liệu, không tự thêm điểm, quan hệ, kích thước hay giả thiết làm thay đổi đáp án. Với khối đa diện (lăng trụ, hình chóp, tứ diện), vẽ phối cảnh 3D, ghi đúng tên các đỉnh xuất hiện trong đề, thể hiện cạnh đáy và cạnh bên. Với khối tròn xoay (nón, trụ, cầu), vẽ phối cảnh 3D hoặc mặt cắt trục phù hợp; ghi r, h, l, O, R khi đại lượng đó có liên quan và được xác định trong câu hỏi. Với bài Oxyz, vẽ các trục Oxyz và biểu diễn đúng các điểm, vectơ, mặt phẳng hoặc đường thẳng được nêu. Nếu đề không đủ dữ kiện để vẽ chính xác, không được bịa hình; đặt diagramSvg: null và không yêu cầu người học suy luận từ hình. SVG phải hoàn chỉnh tự chứa dạng <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 250">...</svg>, nền trong suốt, nét stroke="#1e293b" stroke-width="2", chú thích bằng thẻ <text> cỡ 14px-16px, không chồng nét và không vượt viewBox. Không dùng thẻ image, tài nguyên/liên kết ngoài, script, style hoặc animation; chỉ dùng phần tử SVG đơn giản (path, line, circle, rect, ellipse, polygon, polyline, text, g, defs, marker, gradient, stop). Không thay đổi dữ kiện chuyên môn so với câu hỏi. Trước khi trả lời, hãy tự giải độc lập từng câu tính toán, thay dữ kiện vào công thức và kiểm tra đáp án đã chọn trùng chính xác với kết quả; giải thích phải thể hiện phép tính đủ để đối chiếu. Kiểm tra hình riêng với đề: đúng các đỉnh, vị trí góc vuông và quan hệ vuông góc; không tự vẽ đường cao hoặc quan hệ hình học không được nêu.
+  } Chỉ dùng dữ kiện có trong câu hỏi và tài liệu, không tự thêm điểm, quan hệ, kích thước hay giả thiết làm thay đổi đáp án. Với khối đa diện, khối tròn xoay và bài Oxyz, biểu diễn đúng quan hệ, tên đỉnh và đại lượng được nêu trong đề.
+YÊU CẦU KỸ THUẬT CHO TỪNG SVG:
+- Trước diagramSvg, điền diagramPlan bằng một bản thiết kế tọa độ ngắn gọn (tọa độ điểm, quan hệ thẳng hàng/vuông góc/đối xứng); chỉ nêu bố cục, không đưa suy luận hay giải thích dài.
+- SVG tự chứa, luôn dùng viewBox="0 0 420 280". Tọa độ nét vẽ nằm trong vùng an toàn x=[40,380], y=[40,240]; để vùng ngoài cho nhãn, không cắt đỉnh, nét hoặc chữ.
+- Toán phẳng/không gian: cạnh thấy stroke="#0f172a" stroke-width="2"; cạnh khuất của hình chóp, lăng trụ, nón, trụ, cầu bắt buộc stroke-dasharray="5,5". Dấu góc vuông là ô vuông nhỏ đúng tại đỉnh.
+- Với hai góc nội tiếp cùng chắn cung BC, đặt bốn điểm trên đường tròn; hai đỉnh góc ở cùng phía dây BC, nối cả hai đỉnh với B và C, thể hiện hai góc bằng nhau (ví dụ ∠BEC và ∠BAC).
+- Vật lí: mạch điện phải kín; nguồn dùng một vạch dài và một vạch ngắn, điện trở mắc nối tiếp kín, ampe kế/vôn kế là vòng tròn A/V. Sơ đồ lực có marker mũi tên đúng chiều bắt đầu từ trọng tâm. Quang học có trục chính và thấu kính hội tụ/phân kỳ với ký hiệu hai đầu đúng.
+- Hóa học: thể hiện đúng dụng cụ và chiều ống dẫn/khí hoặc cấu tạo phân tử; vòng benzen là lục giác đều có vòng tròn/liên kết đôi bên trong; liên kết đơn/đôi/ba thẳng hàng. Xà phòng hóa chất béo + NaOH khi đun nóng tạo glycerol và muối natri của axit béo; phản ứng Tollens của glucose tạo bạc bám thành ống nghiệm; Fe + CuSO₄ tạo Cu đỏ nâu bám thanh sắt và FeSO₄ lục nhạt; trùng ngưng có tách phân tử nhỏ còn trùng hợp không tách sản phẩm phụ nhỏ.
+- Sinh học: chu trình có mũi tên rõ; cấu trúc tế bào/nhiễm sắc thể/ADN cân đối, ADN là xoắn kép đối xứng; tháp sinh thái có tầng và nhãn rõ.
+- Nhãn điểm A, B, C, S, O... đặt lệch 12-16px ra ngoài đỉnh, theo hướng ngược tâm hình; không đè cạnh hoặc nằm trong góc hẹp. Nhãn phải nằm trong viewBox và dùng font-family="sans-serif" font-size="14" font-weight="600" fill="#0f172a".
+- Chỉ dùng phần tử SVG đơn giản (path, line, circle, rect, ellipse, polygon, polyline, text, g, defs, marker, gradient, stop). Không dùng image, tài nguyên/liên kết ngoài, script, style hoặc animation.
+${requireAllDiagrams
+    ? 'ĐẶC BIỆT: tất cả câu đều phải có hình riêng phù hợp nội dung; nếu dữ kiện chưa đủ để vẽ đối tượng cụ thể, hãy vẽ sơ đồ khái niệm minh họa đúng nội dung mà không bịa dữ kiện và vẫn trả SVG hợp lệ.'
+    : ''}
 11. ${
     requiresApplication
       ? 'Với câu Thông hiểu/Vận dụng, không hỏi định nghĩa suông. Hãy tạo câu yêu cầu tính toán hoặc phân tích tình huống cụ thể; riêng Toán có thể cho hàm số cụ thể (ví dụ y = x^3 - 3x + 2) để hỏi cực trị, tọa độ điểm uốn hoặc đồ thị. Chỉ dùng dữ kiện phù hợp với kiến thức đã xác nhận.'
@@ -397,7 +556,7 @@ YÊU CẦU SỐ LƯỢNG VÀ ĐỘ KHÓ:
 ${slotSpecText}
 ${excludeBlock}
 
-Trả về JSON array gồm đúng ${count} phần tử theo schema. Mỗi phần tử phải có các trường "question", "options" (đúng 4 phần tử), "correct_answer" (khóa A, B, C hoặc D), "explanation", "tikz_code" và "diagramSvg" (mỗi trường hình là string hoặc null), cùng metadata nguồn theo schema.`;
+Trả về JSON array gồm đúng ${count} phần tử theo schema. Mỗi phần tử phải có các trường "question", "options" (đúng 4 phần tử), "correct_answer" (khóa A, B, C hoặc D), "explanation", "diagramPlan", "tikz_code" và "diagramSvg" (string nếu thuộc chế độ bắt buộc, nếu không có thể null), cùng metadata nguồn theo schema.`;
 
   const rawItems = await callGeminiWithRetry<RawGeneratedQuestionItem[]>({
     step: options.targetSlots ? 'repair-questions' : 'generate-questions',
@@ -441,7 +600,8 @@ Trả về JSON array gồm đúng ${count} phần tử theo schema. Mỗi phầ
                 generationReason: { type: Type.STRING },
                 sourceRefId: { type: Type.STRING },
                 tikz_code: { type: Type.STRING, nullable: true },
-                diagramSvg: { type: Type.STRING, nullable: true },
+                diagramPlan: { type: Type.STRING },
+                diagramSvg: { type: Type.STRING, nullable: !requireAllDiagrams },
                 illustration: {
                   type: Type.OBJECT,
                   properties: {
@@ -467,6 +627,7 @@ Trả về JSON array gồm đúng ${count} phần tử theo schema. Mỗi phầ
                 'knowledgeUnit',
                 'sourceText',
                 'generationReason',
+                'diagramPlan',
                 ...(pkg.contentOrigin === 'WEB' ? ['sourceRefId'] : []),
               ],
             },
@@ -495,7 +656,36 @@ Trả về JSON array gồm đúng ${count} phần tử theo schema. Mỗi phầ
     },
   });
 
-  const questions = rawItems.map((item, idx) => mapRawItemToQuestion(item, idx, pkg));
+  const questions = rawItems.map((item, idx) =>
+    mapRawItemToQuestion(item, idx, pkg, requireAllDiagrams)
+  );
+  if (requireAllDiagrams) {
+    const missingDiagramIndexes = rawItems.flatMap((item, index) =>
+      hasRenderableDiagramSvg(sanitizeDiagramSvg(item.diagramSvg)) ? [] : [index]
+    );
+    if (missingDiagramIndexes.length > 0) {
+      try {
+        await repairMissingDiagrams(questions, missingDiagramIndexes, pkg);
+      } catch (error) {
+        const allHaveDeterministicFallback = missingDiagramIndexes.every((index) =>
+          hasDeterministicDiagramFallback(questions[index].questionText)
+        );
+        if (!allHaveDeterministicFallback) throw error;
+        console.warn(
+          '[QuizAI][repair-diagrams] Dùng sơ đồ chuyên biệt sau khi lượt tự động vá thất bại:',
+          error instanceof Error ? error.message : String(error)
+        );
+      }
+      for (const index of missingDiagramIndexes) {
+        const question = questions[index];
+        if (!hasDeterministicDiagramFallback(question.questionText)) continue;
+        const fallbackSvg = sanitizeDiagramSvg(
+          getMathIllustrationFallback(question.questionText)?.diagramSvg
+        );
+        if (hasRenderableDiagramSvg(fallbackSvg)) attachDiagramSvg(question, fallbackSvg);
+      }
+    }
+  }
   if (
     hasExplicitDiagramRequest &&
     !questions.some((question) => question.diagramSvg)

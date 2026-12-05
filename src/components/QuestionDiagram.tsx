@@ -33,7 +33,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({ svg }) => {
           src={source}
           alt="Hình minh họa cho câu hỏi"
           loading="lazy"
-          className="max-h-64 w-full max-w-3xl object-contain"
+          className="h-auto max-h-64 w-full max-w-3xl object-contain"
         />
       </button>
 
@@ -61,7 +61,7 @@ export const QuestionDiagram: React.FC<QuestionDiagramProps> = ({ svg }) => {
             <img
               src={source}
               alt="Hình minh họa cho câu hỏi, phóng to"
-              className="max-h-[82vh] w-full max-w-full object-contain"
+              className="h-auto max-h-[82vh] w-full max-w-full object-contain"
             />
           </div>
         </div>
