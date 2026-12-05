@@ -102,8 +102,8 @@ export const QuizReviewScreen: React.FC<QuizReviewScreenProps> = ({
           onClick={() => setFilterType('wrong')}
           className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1 ${
             filterType === 'wrong'
-              ? 'bg-red-600 text-white shadow-xs'
-              : 'bg-red-50 text-red-800 hover:bg-red-100'
+              ? 'bg-rose-600 text-white shadow-xs'
+              : 'bg-rose-50 text-rose-800 hover:bg-rose-100'
           }`}
         >
           <span className="material-symbols-outlined text-[14px]">close</span>
@@ -134,7 +134,7 @@ export const QuizReviewScreen: React.FC<QuizReviewScreenProps> = ({
               key={q.id}
               id={`review-question-card-${q.id}`}
               className={`bg-white rounded-2xl border p-6 shadow-2xs space-y-5 transition-all ${
-                isCorrect ? 'border-emerald-300' : 'border-red-300'
+                isCorrect ? 'border-emerald-300' : 'border-rose-300'
               }`}
             >
               {/* Card Meta Header */}
@@ -149,7 +149,7 @@ export const QuizReviewScreen: React.FC<QuizReviewScreenProps> = ({
                       Chính xác
                     </span>
                   ) : (
-                    <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-800 flex items-center gap-1">
+                    <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800 flex items-center gap-1">
                       <span className="material-symbols-outlined text-[14px]">close</span>
                       Chưa đúng
                     </span>
@@ -220,7 +220,7 @@ export const QuizReviewScreen: React.FC<QuizReviewScreenProps> = ({
                   if (isTargetAnswer) {
                     borderClass = 'border-emerald-600 bg-emerald-50/50 text-emerald-950 font-semibold';
                   } else if (isUserPick && !isCorrect) {
-                    borderClass = 'border-red-500 bg-red-50/50 text-red-950 font-medium line-through';
+                    borderClass = 'border-rose-500 bg-rose-50/50 text-rose-950 font-medium line-through';
                   }
 
                   return (
@@ -234,7 +234,7 @@ export const QuizReviewScreen: React.FC<QuizReviewScreenProps> = ({
                             isTargetAnswer
                               ? 'bg-emerald-600 text-white'
                               : isUserPick
-                              ? 'bg-red-600 text-white'
+                              ? 'bg-rose-600 text-white'
                               : 'bg-white text-slate-500 border border-slate-200'
                           }`}
                         >
@@ -251,7 +251,7 @@ export const QuizReviewScreen: React.FC<QuizReviewScreenProps> = ({
                           </span>
                         )}
                         {isUserPick && !isCorrect && (
-                          <span className="text-red-700 flex items-center gap-0.5">
+                          <span className="text-rose-700 flex items-center gap-0.5">
                             <span className="material-symbols-outlined text-[16px]">cancel</span>
                             Bạn đã chọn
                           </span>

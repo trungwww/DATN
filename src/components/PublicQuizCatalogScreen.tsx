@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { PublicQuizSummary } from '../types';
 import { listPublicQuizzesApi } from '../services/api';
 import { SAMPLE_GRADES, SAMPLE_SUBJECTS } from '../utils/sampleQuizCatalog';
+import { getSubjectAccentClass, getSubjectBadgeClasses } from '../utils/subjectColors';
 
 interface PublicQuizCatalogScreenProps {
   onStartQuiz: (quizId: string) => void;
@@ -47,7 +48,7 @@ export const PublicQuizCatalogScreen: React.FC<PublicQuizCatalogScreenProps> = (
     <section className="mx-auto w-full max-w-7xl space-y-7 px-4 py-8 sm:px-8 sm:py-12">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-sm font-bold text-emerald-700">Học cùng cộng đồng</p>
+          <p className="text-sm font-bold text-indigo-700">Học cùng cộng đồng</p>
           <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-slate-900">
             Kho đề thi công khai
           </h1>
@@ -59,7 +60,7 @@ export const PublicQuizCatalogScreen: React.FC<PublicQuizCatalogScreenProps> = (
           <button
             type="button"
             onClick={onLogin}
-            className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50"
+            className="rounded-xl border border-indigo-200 bg-white px-4 py-2.5 text-sm font-bold text-indigo-700 shadow-sm transition hover:bg-indigo-50"
           >
             Đăng nhập để tạo đề
           </button>
@@ -72,7 +73,7 @@ export const PublicQuizCatalogScreen: React.FC<PublicQuizCatalogScreenProps> = (
           <select
             value={subject}
             onChange={(event) => setSubject(event.target.value)}
-            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800"
+            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
           >
             <option value="">Tất cả môn học</option>
             {SAMPLE_SUBJECTS.map((item) => <option key={item}>{item}</option>)}
@@ -95,7 +96,7 @@ export const PublicQuizCatalogScreen: React.FC<PublicQuizCatalogScreenProps> = (
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Tên đề, môn học, lớp..."
-            className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-normal text-slate-800 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+            className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-normal text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
           />
         </label>
       </div>
@@ -115,10 +116,11 @@ export const PublicQuizCatalogScreen: React.FC<PublicQuizCatalogScreenProps> = (
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {quizzes.map((quiz) => (
-            <article key={quiz.id} className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <article key={quiz.id} className="relative flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition-all duration-200 hover:-translate-y-1 hover:border-indigo-200 hover:shadow-lg">
+              <span aria-hidden="true" className={`absolute inset-x-0 top-0 h-1 ${getSubjectAccentClass(quiz.subject)}`} />
               <div className="flex flex-wrap gap-2">
-                <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">{quiz.subject}</span>
-                <span className="rounded-full bg-pink-50 px-3 py-1 text-xs font-bold text-pink-700">{quiz.grade}</span>
+                <span className={`rounded-full border px-3 py-1 text-xs font-bold ${getSubjectBadgeClasses(quiz.subject)}`}>{quiz.subject}</span>
+                <span className="rounded-full border border-violet-200 bg-violet-50 px-3 py-1 text-xs font-bold text-violet-700">{quiz.grade}</span>
               </div>
               <h2 className="mt-4 line-clamp-2 text-lg font-bold text-slate-900">{quiz.title}</h2>
               <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-xs text-slate-600">
@@ -129,7 +131,7 @@ export const PublicQuizCatalogScreen: React.FC<PublicQuizCatalogScreenProps> = (
               <button
                 type="button"
                 onClick={() => onStartQuiz(quiz.id)}
-                className="mt-5 w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white transition hover:bg-emerald-800"
+                className="mt-5 w-full rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:from-indigo-700 hover:to-violet-700"
               >
                 Làm bài ngay
               </button>

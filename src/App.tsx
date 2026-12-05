@@ -578,7 +578,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#fafbfd] text-slate-900 flex flex-col font-sans selection:bg-pink-100 selection:text-green-800">
+    <div className="app-shell min-h-screen text-slate-900 flex flex-col font-sans selection:bg-indigo-100 selection:text-indigo-900">
       {/* Top Header with Brand and Simple Menu */}
       <Header
         currentScreen={currentScreen}

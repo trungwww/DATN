@@ -323,13 +323,13 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center pt-2">
         {/* Left Copy Column */}
         <div className="lg:col-span-6 flex flex-col justify-center space-y-6">
-          <p className="font-brand text-sm font-bold text-[#15803d] tracking-normal">
+          <p className="font-brand text-sm font-bold text-indigo-700 tracking-normal">
             Học tập nhẹ nhàng · Khám phá kiến thức mỗi ngày
           </p>
 
           <h1 className="font-display text-3xl sm:text-5xl lg:text-[3.25rem] font-bold text-[#191c1e] tracking-tight leading-[1.14] [text-wrap:balance]">
             Biến tài liệu dài dòng thành{' '}
-            <span className="text-[#ec4899]">
+            <span className="bg-gradient-to-r from-indigo-600 to-violet-600 bg-clip-text text-transparent">
               những giờ ôn tập đầy hứng khởi
             </span>
           </h1>
@@ -342,7 +342,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             <button
               type="button"
               onClick={() => scrollToWorkspace('upload')}
-              className="px-6 py-3.5 rounded-2xl bg-[#ec4899] text-white font-bold text-sm sm:text-base shadow-md shadow-pink-500/20 hover:bg-[#db2777] hover:shadow-lg hover:-translate-y-0.5 transition-all inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-violet-600 text-white font-bold text-sm sm:text-base shadow-md shadow-indigo-500/20 hover:from-indigo-700 hover:to-violet-700 hover:shadow-lg hover:-translate-y-0.5 transition-all inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <span className="material-symbols-outlined text-[20px]">upload_file</span>
               <span>Bắt đầu từ tài liệu</span>
@@ -351,9 +351,9 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             <button
               type="button"
               onClick={() => scrollToWorkspace('text')}
-              className="px-5 py-3.5 rounded-2xl bg-white border border-slate-200 hover:border-[#15803d]/40 hover:text-[#15803d] text-slate-700 font-semibold text-sm sm:text-base shadow-2xs transition-all inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-5 py-3.5 rounded-2xl bg-white border border-indigo-100 hover:border-violet-300 hover:text-indigo-700 text-slate-700 font-semibold text-sm sm:text-base shadow-2xs transition-all inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <span className="material-symbols-outlined text-[20px] text-[#ec4899]">auto_awesome</span>
+              <span className="material-symbols-outlined text-[20px] text-violet-600">auto_awesome</span>
               <span>Tạo nhanh theo chủ đề</span>
             </button>
           </div>
@@ -372,16 +372,16 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
           <div
             role="img"
             aria-label="Thẻ câu hỏi trắc nghiệm với các đáp án màu hồng và xanh lá"
-            className="relative flex min-h-[280px] sm:min-h-[360px] items-center justify-center overflow-hidden rounded-[32px] bg-[#f0f7ef] p-6 sm:p-10"
+            className="relative flex min-h-[280px] sm:min-h-[360px] items-center justify-center overflow-hidden rounded-[32px] bg-gradient-to-br from-indigo-50 via-white to-violet-50 p-6 sm:p-10"
           >
-            <div aria-hidden="true" className="absolute -right-10 -top-10 h-48 w-48 rounded-full bg-[#fce7f3]" />
-            <div aria-hidden="true" className="absolute -bottom-16 -left-10 h-48 w-48 rounded-full bg-[#dcfce7]" />
+            <div aria-hidden="true" className="absolute -right-10 -top-10 h-48 w-48 rounded-full bg-violet-100/70" />
+            <div aria-hidden="true" className="absolute -bottom-16 -left-10 h-48 w-48 rounded-full bg-indigo-100/70" />
             <div className="relative w-full max-w-sm rounded-3xl border border-slate-100 bg-white p-6 shadow-[0_16px_48px_-20px_rgba(20,83,45,0.28)] sm:p-8">
               <div className="mb-6 flex items-center justify-between">
-                <span className="rounded-full bg-pink-50 px-3 py-1 text-xs font-bold tracking-wide text-pink-600">
+                <span className="rounded-full bg-indigo-50 px-3 py-1 text-xs font-bold tracking-wide text-indigo-700">
                   CÂU HỎI 01
                 </span>
-                <span className="material-symbols-outlined text-[22px] text-[#15803d]">
+                <span className="material-symbols-outlined text-[22px] text-indigo-600">
                   auto_stories
                 </span>
               </div>
@@ -389,14 +389,14 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                 Bạn đã sẵn sàng ôn tập chưa?
               </p>
               <div className="space-y-3">
-                <div className="flex items-center gap-3 rounded-xl border border-[#16a34a]/30 bg-green-50/70 px-4 py-3">
-                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#16a34a] text-white">
+                <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500 text-white">
                     <span className="material-symbols-outlined text-[16px]">check</span>
                   </span>
                   <span className="text-sm font-semibold text-slate-700">Bắt đầu ngay thôi!</span>
                 </div>
                 <div className="flex items-center gap-3 rounded-xl border border-slate-100 px-4 py-3">
-                  <span className="h-6 w-6 rounded-full border-2 border-pink-200" />
+                  <span className="h-6 w-6 rounded-full border-2 border-indigo-200" />
                   <span className="text-sm font-medium text-slate-500">Để xem lại sau</span>
                 </div>
               </div>
@@ -430,7 +430,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
               id="tab-upload-file"
               className={`flex-1 sm:flex-none px-5 py-2.5 rounded-2xl flex items-center justify-center gap-2 transition-all whitespace-nowrap cursor-pointer ${
                 activeTab === 'upload'
-                  ? 'bg-gradient-to-r from-[#15803d] to-[#16a34a] text-white shadow-sm'
+                  ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white'
               }`}
             >
@@ -446,7 +446,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
               id="tab-ai-prompt"
               className={`flex-1 sm:flex-none px-5 py-2.5 rounded-2xl flex items-center justify-center gap-2 transition-all whitespace-nowrap cursor-pointer ${
                 activeTab === 'text'
-                  ? 'bg-gradient-to-r from-[#ec4899] to-[#f472b6] text-white shadow-sm'
+                  ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-sm'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white'
               }`}
             >
@@ -487,13 +487,13 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                 id="file-dropzone"
                 className={`border-2 border-dashed rounded-xl p-6 sm:p-8 text-center cursor-pointer transition-all duration-200 relative ${
                   isDragging
-                    ? 'border-green-600 bg-green-50/40 scale-[0.99]'
+                  ? 'border-indigo-600 bg-indigo-50/60 scale-[0.99]'
                     : isExtracting
-                    ? 'border-green-400 bg-green-50/30 cursor-wait'
+                    ? 'border-emerald-400 bg-emerald-50/30 cursor-wait'
                     : uploadedFile
                     ? 'border-emerald-400 bg-emerald-50/20 hover:border-emerald-600'
-                    : 'border-slate-300 hover:border-green-600 hover:bg-slate-50'
-                }`}
+                    : 'border-slate-300 hover:border-indigo-500 hover:bg-indigo-50/30'
+                } focus-within:ring-2 focus-within:ring-indigo-500/30`}
               >
                 <input
                   type="file"
@@ -552,12 +552,12 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                   </div>
                 ) : (
                   <div className="flex flex-col items-center gap-3">
-                    <div className="w-12 h-12 rounded-2xl bg-pink-50 text-pink-600 flex items-center justify-center shadow-xs">
+                    <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shadow-xs">
                       <span className="material-symbols-outlined text-[28px]">cloud_upload</span>
                     </div>
                     <div>
                       <p className="font-semibold text-sm sm:text-base text-slate-900">
-                        Kéo thả file PDF, DOCX, TXT vào đây hoặc <span className="text-pink-600 underline">duyệt từ máy</span>
+                        Kéo thả file PDF, DOCX, TXT vào đây hoặc <span className="text-indigo-600 underline">duyệt từ máy</span>
                       </p>
                       <p className="text-xs text-slate-500 mt-1">
                         Hỗ trợ giáo trình, slide bài giảng, đề cương ôn tập (Tự động giải mã nhị phân DOCX & PDF)
@@ -570,7 +570,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
               {/* Sample Documents Quick Click */}
               <div className="space-y-2.5">
                 <span className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
-                  <span className="material-symbols-outlined text-[16px] text-[#15803d]">school</span>
+                  <span className="material-symbols-outlined text-[16px] text-indigo-600">school</span>
                   Tài liệu mẫu sẵn có để trải nghiệm nhanh:
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
@@ -581,11 +581,11 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                       id={`sample-doc-${sample.id}`}
                       className={`p-4 rounded-2xl border transition-all cursor-pointer text-left ${
                         uploadedFile.name === sample.fileName
-                          ? 'border-[#15803d] bg-green-50/45 shadow-xs ring-1 ring-[#15803d]/40'
-                          : 'border-slate-200 bg-white hover:border-[#ec4899]/60 hover:bg-slate-50/70'
+                          ? 'border-indigo-500 bg-indigo-50/60 shadow-xs ring-1 ring-indigo-500/30'
+                          : 'border-slate-200 bg-white hover:border-indigo-300 hover:bg-indigo-50/30'
                       }`}
                     >
-                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#15803d] mb-1.5">
+                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-indigo-700 mb-1.5">
                         <span>{sample.category}</span>
                         <span aria-hidden="true" className="text-slate-300">·</span>
                         <span className="text-slate-400 font-normal tabular-nums">{sample.fileSize}</span>
@@ -629,13 +629,13 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3 text-xs">
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
-                    <span className="material-symbols-outlined text-[18px] text-green-700">account_tree</span>
+                    <span className="material-symbols-outlined text-[18px] text-indigo-600">account_tree</span>
                     Cấu trúc chương mục & Đơn vị kiến thức phát hiện trong tài liệu:
                   </span>
                   <button
                     type="button"
                     onClick={() => setIsMatrixModalOpen(true)}
-                    className="text-xs text-green-700 font-bold hover:underline flex items-center gap-1"
+                    className="text-xs text-indigo-700 font-bold hover:underline flex items-center gap-1"
                   >
                     <span className="material-symbols-outlined text-[16px]">grid_view</span>
                     Xem ma trận đặc tả đề thi
@@ -649,7 +649,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                       className="bg-white p-3 rounded-lg border border-slate-200 shadow-2xs space-y-1.5"
                     >
                       <div className="flex items-center justify-between">
-                        <span className="font-bold text-green-700 text-[11px]">Chương {idx + 1}</span>
+                        <span className="font-bold text-indigo-700 text-[11px]">Chương {idx + 1}</span>
                         <span className="text-[10px] text-slate-400">Trang {chap.pageStart} - {chap.pageEnd}</span>
                       </div>
                       <h5 className="font-bold text-slate-900 text-xs line-clamp-1">{chap.title}</h5>
@@ -672,7 +672,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                 <div className="space-y-2 sm:col-span-2">
                   <label className="text-xs font-bold text-slate-700 flex items-center justify-between">
                     <span>Số câu theo mức độ nhận thức</span>
-                    <span className="text-green-700 font-extrabold">
+                    <span className="text-indigo-700 font-extrabold">
                       Tổng: {numQuestions} câu
                     </span>
                   </label>
@@ -688,7 +688,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                           value={cognitiveDistribution[key]}
                           onChange={(event) => updateCognitiveCount(key, event.target.value)}
                           aria-label={`Số câu ${label}`}
-                          className="w-full p-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-800 focus:border-green-600 focus:ring-1 focus:ring-green-600"
+                          className="w-full p-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-800 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30"
                         />
                       </label>
                     ))}
@@ -743,7 +743,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
               {/* Action Button */}
               <div className="pt-4 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-4">
                 <div className="text-xs text-slate-500 flex items-center gap-1.5">
-                  <span className="material-symbols-outlined text-[18px] text-green-700">lock_reset</span>
+                  <span className="material-symbols-outlined text-[18px] text-indigo-600">lock_reset</span>
                   <span>100% câu hỏi được lập từ ma trận và trích xuất nguồn đối soát</span>
                 </div>
 
@@ -751,7 +751,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                   onClick={handleStart}
                   disabled={isExtracting || !isQuestionCountValid}
                   id="btn-start-generating"
-                  className="w-full sm:w-auto px-8 py-3.5 rounded-2xl bg-[#15803d] hover:bg-[#166534] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-sm shadow-md hover:shadow-lg hover:-translate-y-0.5 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full sm:w-auto px-8 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-sm shadow-md shadow-indigo-500/20 hover:shadow-lg hover:-translate-y-0.5 transition-all flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[20px]">auto_awesome</span>
                   <span>Bắt đầu AI phân tích & Tạo đề thi</span>

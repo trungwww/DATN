@@ -9,6 +9,12 @@ import { DocumentPrintModal } from './DocumentPrintModal';
 import { DocumentViewModal } from './DocumentViewModal';
 import { ExportPaperModal } from './ExportPaperModal';
 import { getIncorrectlyAnsweredQuestions } from '../utils/quizReview';
+import {
+  getDifficultyBadgeClasses,
+  getDifficultyLabel,
+  getSubjectAccentClass,
+  getSubjectBadgeClasses,
+} from '../utils/subjectColors';
 
 interface LibraryHistoryScreenProps {
   documents?: (SampleDocument | DocumentSource)[];
@@ -94,7 +100,7 @@ export const LibraryHistoryScreen: React.FC<LibraryHistoryScreenProps> = ({
   return (
     <div className="w-full px-4 sm:px-8 lg:px-12 py-8 sm:py-12 space-y-8">
       {/* Top Banner & Stats */}
-      <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-xs space-y-6">
+      <div className="bg-white/95 rounded-3xl border border-indigo-100 p-6 sm:p-8 shadow-sm space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <span className="px-2.5 py-0.5 rounded-md text-xs font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700">
@@ -262,7 +268,7 @@ export const LibraryHistoryScreen: React.FC<LibraryHistoryScreenProps> = ({
                 return (
                   <div
                     key={`${doc.id || 'doc'}-${idx}`}
-                    className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs hover:shadow-md hover:border-indigo-300 transition-all flex flex-col justify-between"
+                    className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm hover:-translate-y-1 hover:shadow-lg hover:border-indigo-300 transition-all duration-200 flex flex-col justify-between"
                   >
                     <div className="space-y-3">
                       <div className="flex items-start justify-between gap-2">
@@ -408,9 +414,10 @@ export const LibraryHistoryScreen: React.FC<LibraryHistoryScreenProps> = ({
               {filteredQuizzes.map((quiz, idx) => (
                 <div
                   key={`${quiz.id || 'quiz'}-${idx}`}
-                  className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs hover:shadow-md hover:border-indigo-300 transition-all flex flex-col justify-between"
+                  className="relative overflow-hidden bg-white rounded-2xl border border-slate-200 p-5 shadow-sm hover:-translate-y-1 hover:shadow-lg hover:border-indigo-300 transition-all duration-200 flex flex-col justify-between"
                 >
-                  <div className="space-y-3">
+                  <span aria-hidden="true" className={`absolute inset-x-0 top-0 h-1 ${getSubjectAccentClass(quiz.subject || quiz.title)}`} />
+                  <div className="space-y-3 pt-1">
                     <div className="flex items-center justify-between">
                       <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
                         {quiz.totalQuestions} câu trắc nghiệm
@@ -430,11 +437,16 @@ export const LibraryHistoryScreen: React.FC<LibraryHistoryScreenProps> = ({
                     </div>
 
                     <div className="flex flex-wrap gap-1.5 pt-1">
+                      {quiz.subject && (
+                        <span className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${getSubjectBadgeClasses(quiz.subject)}`}>
+                          {quiz.subject}
+                        </span>
+                      )}
                       <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-medium">
                         {quiz.recommendedMinutes} phút
                       </span>
-                      <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-medium">
-                        Mức độ: {quiz.difficulty === 'all' ? 'Tổng hợp' : quiz.difficulty}
+                      <span className={`px-2 py-0.5 rounded-md border text-[10px] font-medium ${getDifficultyBadgeClasses(quiz.difficulty)}`}>
+                        {getDifficultyLabel(quiz.difficulty)}
                       </span>
                       <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[10px] font-medium border border-emerald-200/60">
                         {quiz.originType === 'AI_TEXT'

@@ -349,7 +349,7 @@ export const AiTextFlow: React.FC<AiTextFlowProps> = ({ onQuizCreated }) => {
           )}
 
           {/* Prompt textarea */}
-          <div className="space-y-2">
+          <div className="space-y-2 rounded-2xl border border-indigo-100 bg-white/80 p-3 transition-all focus-within:ring-2 focus-within:ring-indigo-500/30">
             <label
               htmlFor="ai-request-prompt-textarea"
               className="text-xs font-bold text-slate-700 uppercase tracking-wider block"
@@ -630,9 +630,9 @@ export const AiTextFlow: React.FC<AiTextFlowProps> = ({ onQuizCreated }) => {
               {parsedRequest.knowledgeAreas.map((area, idx) => (
                 <div
                   key={idx}
-                  className="flex items-center gap-2 bg-white border border-slate-200 rounded-lg px-3 py-2"
+                  className="flex items-center gap-2 bg-white border border-slate-200 rounded-lg px-3 py-2 transition-all hover:border-indigo-300 hover:bg-indigo-50/30 focus-within:ring-2 focus-within:ring-indigo-500/20"
                 >
-                  <span className="text-xs font-mono text-slate-400 tabular-nums w-5">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-xs font-bold text-indigo-700 tabular-nums">
                     {idx + 1}.
                   </span>
                   <input

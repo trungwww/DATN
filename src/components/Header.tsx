@@ -49,7 +49,7 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-white/92 backdrop-blur-md border-b border-slate-200/75">
+    <header className="sticky top-0 z-40 border-b border-indigo-100 bg-white/80 backdrop-blur-md">
       {/* Primary 1-Row Top Bar: Brand — Simple Menu — Primary Action */}
       <div className="w-full px-4 sm:px-8 lg:px-12 h-16 flex items-center justify-between gap-8">
         {/* Zone 1: Brand wordmark "quizzAi" */}
@@ -59,12 +59,12 @@ export const Header: React.FC<HeaderProps> = ({
           id="brand-logo-button"
           className="flex items-center gap-2.5 cursor-pointer group select-none whitespace-nowrap shrink-0"
         >
-          <span className="w-9 h-9 rounded-xl bg-gradient-to-tr from-[#ec4899] to-[#16a34a] flex items-center justify-center text-white shadow-sm group-hover:scale-105 transition-transform duration-200">
+          <span className="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-600 to-violet-600 flex items-center justify-center text-white shadow-md shadow-indigo-500/20 group-hover:scale-105 transition-transform duration-200">
             <span className="material-symbols-outlined text-[20px]">search</span>
           </span>
           <span className="font-brand font-extrabold text-2xl tracking-tight text-slate-900">
             quizz
-            <span className="bg-gradient-to-r from-[#ec4899] to-[#16a34a] bg-clip-text text-transparent">
+            <span className="bg-gradient-to-r from-indigo-600 to-violet-600 bg-clip-text text-transparent">
               Ai
             </span>
           </span>
@@ -72,17 +72,17 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Zone 2: Simple single-line menu links */}
         <nav
           aria-label="Điều hướng chính"
-          className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600"
+          className="hidden md:flex items-center gap-1.5 text-sm font-medium text-slate-600"
         >
           {currentUser && (
             <>
               <button
                 type="button"
                 onClick={handleGoHome}
-                className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                className={`whitespace-nowrap shrink-0 rounded-xl px-3 py-2 transition-colors cursor-pointer ${
                   currentScreen === 'upload'
-                    ? 'text-[#15803d] border-[#ec4899] font-semibold'
-                    : 'border-transparent hover:text-slate-900 hover:border-slate-300'
+                    ? 'bg-indigo-50 text-indigo-700 font-semibold'
+                    : 'text-slate-600 hover:bg-indigo-50/70 hover:text-indigo-700'
                 }`}
               >
                 Trang chủ
@@ -90,7 +90,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={handleGoWorkspace}
-                className="whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent hover:text-[#ec4899] hover:border-[#ec4899]/60 transition-colors cursor-pointer"
+                className="whitespace-nowrap shrink-0 rounded-xl px-3 py-2 text-slate-600 hover:bg-violet-50 hover:text-violet-700 transition-colors cursor-pointer"
               >
                 Tạo đề ngay
               </button>
@@ -100,14 +100,14 @@ export const Header: React.FC<HeaderProps> = ({
                   setMobileMenuOpen(false);
                   onNavigate('quiz-detail');
                 }}
-                className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+                className={`whitespace-nowrap shrink-0 rounded-xl px-3 py-2 transition-colors cursor-pointer ${
                   currentScreen === 'quiz-detail' ||
                   currentScreen === 'quiz-taking' ||
                   currentScreen === 'quiz-result' ||
                   currentScreen === 'quiz-review' ||
                   currentScreen === 'quiz-edit'
-                    ? 'text-[#15803d] border-[#15803d] font-semibold'
-                    : 'border-transparent hover:text-[#15803d] hover:border-[#15803d]/50'
+                    ? 'bg-indigo-50 text-indigo-700 font-semibold'
+                    : 'text-slate-600 hover:bg-indigo-50/70 hover:text-indigo-700'
                 }`}
               >
                 Bộ câu hỏi
@@ -120,10 +120,10 @@ export const Header: React.FC<HeaderProps> = ({
               setMobileMenuOpen(false);
               onNavigate('public-quizzes');
             }}
-            className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+            className={`whitespace-nowrap shrink-0 rounded-xl px-3 py-2 transition-colors cursor-pointer ${
               currentScreen === 'public-quizzes'
-                ? 'text-[#15803d] border-[#15803d] font-semibold'
-                : 'border-transparent hover:text-[#15803d] hover:border-[#15803d]/50'
+                ? 'bg-indigo-50 text-indigo-700 font-semibold'
+                : 'text-slate-600 hover:bg-indigo-50/70 hover:text-indigo-700'
             }`}
           >
             Kho đề thi
@@ -136,10 +136,10 @@ export const Header: React.FC<HeaderProps> = ({
                 onNavigate('library-history');
               }}
               id="open-history-header-btn"
-              className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+              className={`whitespace-nowrap shrink-0 rounded-xl px-3 py-2 transition-colors cursor-pointer ${
                 currentScreen === 'library-history'
-                  ? 'text-[#15803d] border-[#15803d] font-semibold'
-                  : 'border-transparent hover:text-[#15803d] hover:border-[#15803d]/50'
+                  ? 'bg-indigo-50 text-indigo-700 font-semibold'
+                  : 'text-slate-600 hover:bg-indigo-50/70 hover:text-indigo-700'
               }`}
             >
               Kho tài liệu
@@ -152,10 +152,10 @@ export const Header: React.FC<HeaderProps> = ({
                 setMobileMenuOpen(false);
                 onNavigate('admin-dashboard');
               }}
-              className={`whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors cursor-pointer ${
+              className={`whitespace-nowrap shrink-0 rounded-xl px-3 py-2 transition-colors cursor-pointer ${
                 currentScreen === 'admin-dashboard'
-                  ? 'text-[#15803d] border-[#15803d] font-semibold'
-                  : 'border-transparent hover:text-[#15803d] hover:border-[#15803d]/50'
+                  ? 'bg-indigo-50 text-indigo-700 font-semibold'
+                  : 'text-slate-600 hover:bg-indigo-50/70 hover:text-indigo-700'
               }`}
             >
               Quản trị
@@ -184,7 +184,7 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={currentUser ? handleGoWorkspace : onLogin}
             id="create-new-quiz-btn"
-            className="px-4 py-2 text-xs sm:text-sm font-bold text-white rounded-xl bg-[#ec4899] hover:bg-[#db2777] shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all whitespace-nowrap shrink-0 cursor-pointer"
+            className="px-4 py-2 text-xs sm:text-sm font-bold text-white rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 shadow-md shadow-indigo-500/20 hover:shadow-lg hover:-translate-y-0.5 transition-all whitespace-nowrap shrink-0 cursor-pointer"
           >
             {currentUser ? 'Bắt đầu ngay' : 'Đăng nhập'}
           </button>
@@ -204,7 +204,7 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Mobile Dropdown Menu */}
       {mobileMenuOpen && (
-        <div className="md:hidden border-t border-slate-100 bg-white px-4 py-3 flex flex-col gap-1 text-sm font-medium text-slate-700">
+        <div className="md:hidden border-t border-indigo-100 bg-white/95 px-4 py-3 flex flex-col gap-1 text-sm font-medium text-slate-700">
           {currentUser && (
             <>
               <button
@@ -298,7 +298,7 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Contextual Workflow Bar: shown only when working inside a quiz/library screen */}
       {currentUser && currentScreen !== 'upload' && currentScreen !== 'public-quizzes' && currentScreen !== 'admin-dashboard' && (
-        <div className="bg-slate-50/90 border-t border-slate-200/60 overflow-x-auto no-scrollbar py-1.5 px-4 sm:px-6">
+        <div className="bg-indigo-50/60 border-t border-indigo-100/80 overflow-x-auto no-scrollbar py-1.5 px-4 sm:px-6">
           <div className="w-full flex items-center gap-1.5 px-2 text-xs min-w-max">
             {screensList.map((screen) => {
               const isActive = currentScreen === screen.id;
@@ -309,8 +309,8 @@ export const Header: React.FC<HeaderProps> = ({
                   id={`nav-screen-${screen.id}`}
                   className={`px-2.5 py-1 rounded-lg transition-all font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                     isActive
-                      ? 'bg-[#15803d] text-white shadow-xs font-semibold'
-                      : 'text-slate-600 hover:bg-white hover:text-slate-900'
+                      ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm font-semibold'
+                      : 'text-slate-600 hover:bg-white hover:text-indigo-700'
                   }`}
                 >
                   <span className="material-symbols-outlined text-[15px]">{screen.icon}</span>

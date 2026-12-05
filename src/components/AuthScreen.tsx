@@ -41,10 +41,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   };
 
   return (
-    <main className="min-h-screen w-full bg-gradient-to-br from-emerald-50 via-[#fafbfd] to-pink-50 px-4 py-10 flex items-center justify-center">
-      <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-7 sm:p-9 shadow-xl shadow-emerald-900/5">
+    <main className="app-shell min-h-screen w-full px-4 py-10 flex items-center justify-center">
+      <div className="w-full max-w-md rounded-3xl border border-indigo-100 bg-white/95 p-7 sm:p-9 shadow-xl shadow-indigo-900/10">
         <div className="mb-8 text-center">
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-tr from-pink-500 to-emerald-600 text-white shadow-sm">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-tr from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-500/20">
             <span className="material-symbols-outlined">school</span>
           </div>
           <h1 className="font-display text-2xl font-extrabold text-slate-900">
@@ -82,7 +82,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 onChange={(event) => setDisplayName(event.target.value)}
                 maxLength={191}
                 autoComplete="name"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-3 text-sm outline-none transition focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-3 text-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
                 placeholder="Tên của bạn"
               />
             </label>
@@ -96,7 +96,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               onChange={(event) => setEmail(event.target.value)}
               required
               autoComplete="email"
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-3 text-sm outline-none transition focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-3 text-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
               placeholder="ban@example.com"
             />
           </label>
@@ -111,7 +111,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               minLength={8}
               maxLength={128}
               autoComplete={isRegistering ? 'new-password' : 'current-password'}
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-3 text-sm outline-none transition focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-3 text-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
               placeholder={isRegistering ? 'Ít nhất 8 ký tự' : 'Nhập mật khẩu'}
             />
           </label>
@@ -119,7 +119,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           <button
             type="submit"
             disabled={isSubmitting}
-            className="w-full rounded-xl bg-[#15803d] px-4 py-3 text-sm font-bold text-white shadow-md shadow-emerald-700/20 transition hover:bg-[#166534] disabled:cursor-wait disabled:opacity-60"
+            className="w-full rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 py-3 text-sm font-bold text-white shadow-md shadow-indigo-500/20 transition hover:from-indigo-700 hover:to-violet-700 disabled:cursor-wait disabled:opacity-60"
           >
             {isSubmitting
               ? 'Đang xử lý...'
@@ -137,7 +137,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               setIsRegistering((value) => !value);
               setErrorMessage(null);
             }}
-            className="font-bold text-emerald-700 hover:text-emerald-900"
+            className="font-bold text-indigo-700 hover:text-violet-700"
           >
             {isRegistering ? 'Đăng nhập' : 'Đăng ký'}
           </button>
@@ -146,7 +146,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           <button
             type="button"
             onClick={onBrowsePublicQuizzes}
-            className="mt-4 w-full rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800 hover:bg-emerald-100"
+            className="mt-4 w-full rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm font-bold text-indigo-800 hover:bg-indigo-100"
           >
             Khám phá kho đề thi công khai
           </button>

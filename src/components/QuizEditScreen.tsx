@@ -119,7 +119,7 @@ export const QuizEditScreen: React.FC<QuizEditScreenProps> = ({
           <button
             onClick={onCancel}
             id="btn-edit-back"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#464555] hover:text-[#15803d] transition-colors mb-2"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-indigo-700 transition-colors mb-2"
           >
             <span className="material-symbols-outlined text-[16px]">arrow_back</span>
             <span>Quay lại bộ câu hỏi</span>
@@ -143,7 +143,7 @@ export const QuizEditScreen: React.FC<QuizEditScreenProps> = ({
           <button
             onClick={handleSaveAll}
             id="btn-save-quiz-edits"
-            className="px-5 py-2.5 rounded-xl bg-[#15803d] hover:bg-[#166534] text-white text-xs sm:text-sm font-bold shadow-xs transition-all flex items-center gap-1.5"
+            className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white text-xs sm:text-sm font-bold shadow-xs transition-all flex items-center gap-1.5"
           >
             <span className="material-symbols-outlined text-[18px]">save</span>
             <span>Lưu tất cả thay đổi</span>
@@ -160,7 +160,7 @@ export const QuizEditScreen: React.FC<QuizEditScreenProps> = ({
             id={`btn-select-edit-q-${idx + 1}`}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all shrink-0 flex items-center gap-1 ${
               idx === activeIdx
-                ? 'bg-[#15803d] text-white shadow-xs'
+                ? 'bg-indigo-600 text-white shadow-xs'
                 : 'bg-white text-[#464555] border border-[#e2e4e8] hover:bg-[#f2f4f6]'
             }`}
           >
@@ -185,7 +185,7 @@ export const QuizEditScreen: React.FC<QuizEditScreenProps> = ({
           {/* Question Top Controls */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#e2e4e8]">
             <div className="flex items-center gap-3">
-              <span className="px-2.5 py-1 rounded-md bg-[#16a34a]/10 text-[#15803d] font-bold text-xs font-mono">
+              <span className="px-2.5 py-1 rounded-md bg-indigo-50 text-indigo-700 font-bold text-xs font-mono">
                 Câu {activeIdx + 1} / {questions.length}
               </span>
               <div className="flex items-center gap-2">
@@ -225,7 +225,7 @@ export const QuizEditScreen: React.FC<QuizEditScreenProps> = ({
               onChange={(e) => handleUpdateActiveField('questionText', e.target.value)}
               rows={3}
               id="edit-question-text"
-              className="w-full p-3 text-sm font-medium text-[#191c1e] bg-[#f7f9fb] border border-[#e2e4e8] rounded-xl focus:outline-hidden focus:ring-2 focus:ring-[#16a34a] focus:bg-white transition-all"
+              className="w-full p-3 text-sm font-medium text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 focus:bg-white transition-all"
             />
           </div>
 
@@ -240,7 +240,7 @@ export const QuizEditScreen: React.FC<QuizEditScreenProps> = ({
               onChange={(e) => handleUpdateActiveField('topic', e.target.value)}
               placeholder="Ví dụ: Cơ chế nhân đôi ADN, Quy luật phân ly..."
               id="edit-question-topic"
-              className="w-full py-2 px-3 text-xs bg-[#f7f9fb] border border-[#e2e4e8] rounded-lg text-[#191c1e] focus:outline-hidden focus:ring-1 focus:ring-[#16a34a]"
+              className="w-full py-2 px-3 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/30"
             />
           </div>
 
@@ -270,8 +270,8 @@ export const QuizEditScreen: React.FC<QuizEditScreenProps> = ({
                       id={`btn-set-correct-${opt.key}`}
                       className={`w-6 h-6 rounded-md font-bold text-xs flex items-center justify-center shrink-0 transition-all ${
                         isCorrect
-                          ? 'bg-[#006c49] text-white shadow-xs'
-                          : 'bg-[#f2f4f6] text-[#777587] hover:bg-[#15803d] hover:text-white'
+                          ? 'bg-emerald-600 text-white shadow-xs'
+                          : 'bg-slate-100 text-slate-500 hover:bg-indigo-600 hover:text-white'
                       }`}
                       title={`Đặt ${opt.key} làm đáp án đúng`}
                     >
@@ -381,7 +381,7 @@ export const QuizEditScreen: React.FC<QuizEditScreenProps> = ({
                   />
                   {activeQuestion.illustration.tikzCode?.trim() &&
                     !sanitizeTikzCode(activeQuestion.illustration.tikzCode) && (
-                      <p role="alert" className="text-[11px] font-medium text-red-700">
+                      <p role="alert" className="text-[11px] font-medium text-rose-700">
                         Mã TikZ không hợp lệ hoặc có lệnh không được hỗ trợ; hình này sẽ không xuất hiện trong tệp LaTeX.
                       </p>
                     )}
@@ -409,7 +409,7 @@ export const QuizEditScreen: React.FC<QuizEditScreenProps> = ({
               onChange={(e) => handleUpdateActiveField('explanation', e.target.value)}
               rows={3}
               id="edit-question-explanation"
-              className="w-full p-3 text-sm text-[#191c1e] bg-[#f7f9fb] border border-[#e2e4e8] rounded-xl focus:outline-hidden focus:ring-2 focus:ring-[#16a34a] focus:bg-white transition-all"
+              className="w-full p-3 text-sm text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 focus:bg-white transition-all"
             />
           </div>
 
@@ -424,7 +424,7 @@ export const QuizEditScreen: React.FC<QuizEditScreenProps> = ({
               onChange={(e) => handleUpdateActiveField('sourceQuote', e.target.value)}
               placeholder="Trích dẫn đoạn văn trong tài liệu chứng minh cho câu trả lời..."
               id="edit-question-quote"
-              className="w-full py-2 px-3 text-xs bg-[#f7f9fb] border border-[#e2e4e8] rounded-lg text-[#191c1e] focus:outline-hidden focus:ring-1 focus:ring-[#16a34a]"
+              className="w-full py-2 px-3 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/30"
             />
           </div>
 
@@ -438,7 +438,7 @@ export const QuizEditScreen: React.FC<QuizEditScreenProps> = ({
             </button>
             <button
               onClick={handleSaveAll}
-              className="px-6 py-2.5 rounded-xl bg-[#15803d] hover:bg-[#166534] text-white text-xs font-bold shadow-xs transition-all flex items-center gap-1.5"
+              className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white text-xs font-bold shadow-xs transition-all flex items-center gap-1.5"
             >
               <span className="material-symbols-outlined text-[16px]">check</span>
               <span>Lưu câu hỏi này</span>

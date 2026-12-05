@@ -8,6 +8,11 @@ import { MathText } from './MathText';
 import { TikzPreview } from './TikzPreview';
 import { QuestionDiagram } from './QuestionDiagram';
 import { normalizeQuizTitle } from '../utils/quizTitle';
+import {
+  getDifficultyBadgeClasses,
+  getDifficultyLabel,
+  getSubjectBadgeClasses,
+} from '../utils/subjectColors';
 
 interface QuizDetailScreenProps {
   quizSet: QuizSet;
@@ -78,32 +83,11 @@ export const QuizDetailScreen: React.FC<QuizDetailScreenProps> = ({
   };
 
   const getDifficultyBadge = (diff: DifficultyLevel | 'easy' | 'medium' | 'hard') => {
-    switch (diff) {
-      case 'easy':
-        return (
-          <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-300/60">
-            Dễ (Nhận biết)
-          </span>
-        );
-      case 'medium':
-        return (
-          <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-100 text-indigo-800 border border-indigo-300/60">
-            Trung bình (Thông hiểu)
-          </span>
-        );
-      case 'hard':
-        return (
-          <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-100 text-purple-800 border border-purple-300/60">
-            Khó (Vận dụng)
-          </span>
-        );
-      default:
-        return (
-          <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
-            Đa dạng
-          </span>
-        );
-    }
+    return (
+      <span className={`px-2.5 py-0.5 rounded-full border text-xs font-semibold ${getDifficultyBadgeClasses(diff)}`}>
+        {getDifficultyLabel(diff)}
+      </span>
+    );
   };
 
   return (
@@ -169,6 +153,11 @@ export const QuizDetailScreen: React.FC<QuizDetailScreenProps> = ({
                 <span className="material-symbols-outlined text-indigo-600 text-[16px]">quiz</span>
                 {quizSet.questions.length} câu hỏi
               </span>
+              {quizSet.subject && (
+                <span className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${getSubjectBadgeClasses(quizSet.subject)}`}>
+                  {quizSet.subject}
+                </span>
+              )}
               <span className="text-slate-300">•</span>
               <span className="flex items-center gap-1">
                 <span className="material-symbols-outlined text-emerald-600 text-[16px]">timer</span>
