@@ -15,7 +15,7 @@ import {
 } from '../utils/subjectColors';
 
 interface QuizDetailScreenProps {
-  quizSet: QuizSet;
+  quizSet: QuizSet | null;
   onStartQuiz: () => void;
   onEditQuestions: () => void;
   onBackToUpload: () => void;
@@ -51,6 +51,32 @@ export const QuizDetailScreen: React.FC<QuizDetailScreenProps> = ({
     section: string;
     page: number;
   } | null>(null);
+
+  if (!quizSet || !Array.isArray(quizSet.questions) || quizSet.questions.length === 0) {
+    return (
+      <section className="flex min-h-[55vh] flex-col items-center justify-center px-4 py-16 text-center">
+        <div className="max-w-lg space-y-4">
+          <span className="material-symbols-outlined text-5xl text-indigo-300">
+            quiz
+          </span>
+          <h1 className="text-2xl font-extrabold text-slate-900">
+            Chưa có bộ câu hỏi nào
+          </h1>
+          <p className="text-sm leading-relaxed text-slate-600">
+            Hãy quay lại trang Tạo đề để tải tài liệu lên hoặc chọn tài liệu mẫu.
+          </p>
+          <button
+            type="button"
+            onClick={onBackToUpload}
+            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-bold text-white transition hover:bg-indigo-700"
+          >
+            <span className="material-symbols-outlined text-[18px]">arrow_back</span>
+            Quay lại Tạo đề
+          </button>
+        </div>
+      </section>
+    );
+  }
 
   const toggleExplanation = (id: string) => {
     setExpandedExplanations((prev) => ({

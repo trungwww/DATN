@@ -1327,15 +1327,23 @@ export async function listAdminQuizStats(): Promise<AdminQuizStats[]> {
   const [quizRows] = await getPool().query<AdminQuizRow[]>(
     `SELECT q.id, q.payload, q.subject, q.grade, q.is_public, q.attempt_count,
        COALESCE(u.display_name, 'Không rõ') AS creator,
-       (SELECT AVG(scores.score) FROM (
-         SELECT CAST(JSON_UNQUOTE(JSON_EXTRACT(a.attempt_payload, '$.score')) AS DECIMAL(8,3)) AS score
-         FROM quizai_attempts a WHERE a.quiz_id = q.id AND a.attempt_type = 'quiz'
-         UNION ALL
-         SELECT a.score FROM quizai_exam_attempts a
-         WHERE a.quiz_id = q.id AND a.user_id IS NULL
-       ) scores) AS average_score
+       averages.average_score
      FROM quizai_quizzes q
      LEFT JOIN quizai_users u ON u.id = q.user_id
+     LEFT JOIN (
+       SELECT scores.quiz_id, AVG(scores.score) AS average_score
+       FROM (
+         SELECT a.quiz_id,
+           CAST(JSON_UNQUOTE(JSON_EXTRACT(a.attempt_payload, '$.score')) AS DECIMAL(8,3)) AS score
+         FROM quizai_attempts a
+         WHERE a.attempt_type = 'quiz'
+         UNION ALL
+         SELECT a.quiz_id, a.score
+         FROM quizai_exam_attempts a
+         WHERE a.user_id IS NULL
+       ) scores
+       GROUP BY scores.quiz_id
+     ) averages ON averages.quiz_id = q.id
      ORDER BY q.created_at DESC`
   );
   const [guestAttemptRows] = await getPool().query<AdminAttemptRow[]>(

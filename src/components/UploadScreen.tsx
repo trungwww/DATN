@@ -13,7 +13,7 @@ import {
   GuestSessionStatus,
   MAX_DOCUMENT_QUESTION_COUNT,
 } from '../types';
-import { SAMPLE_DOCUMENTS, RECENT_QUIZZES_LIST } from '../data/sampleData';
+import { SAMPLE_DOCUMENTS } from '../data/sampleData';
 import { ExamMatrixModal } from './ExamMatrixModal';
 import {
   buildExamMatrixFromCognitiveDistribution,
@@ -47,6 +47,17 @@ interface UploadScreenProps {
   onRequestLogin?: () => void;
 }
 
+interface UploadedDocumentState {
+  id?: string;
+  name: string;
+  size: string;
+  content: string;
+  chapters: DocumentChapter[];
+  knowledgeUnits: KnowledgeUnit[];
+  pageCount?: number;
+  fileType?: 'pdf' | 'docx' | 'txt';
+}
+
 const COGNITIVE_LEVEL_FIELDS: {
   key: CognitiveLevel;
   label: string;
@@ -71,25 +82,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab]);
-  const [selectedSample, setSelectedSample] = useState<SampleDocument>(SAMPLE_DOCUMENTS[0]);
-  const [uploadedFile, setUploadedFile] = useState<{
-    id?: string;
-    name: string;
-    size: string;
-    content: string;
-    chapters: DocumentChapter[];
-    knowledgeUnits: KnowledgeUnit[];
-    pageCount?: number;
-    fileType?: 'pdf' | 'docx' | 'txt';
-  }>({
-    name: SAMPLE_DOCUMENTS[0].fileName,
-    size: SAMPLE_DOCUMENTS[0].fileSize,
-    content: SAMPLE_DOCUMENTS[0].content,
-    chapters: SAMPLE_DOCUMENTS[0].chapters,
-    knowledgeUnits: SAMPLE_DOCUMENTS[0].knowledgeUnits,
-    pageCount: SAMPLE_DOCUMENTS[0].pageCount,
-    fileType: 'pdf',
-  });
+  const [uploadedFile, setUploadedFile] = useState<UploadedDocumentState | null>(null);
 
   const [pastedText, setPastedText] = useState<string>('');
   const [cognitiveDistribution, setCognitiveDistribution] =
@@ -162,19 +155,14 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
         name: file.name,
         size: `${(file.size / (1024 * 1024)).toFixed(1)} MB`,
         content: extraction.text,
-        chapters:
-          processed.chapters && processed.chapters.length > 0
-            ? processed.chapters
-            : SAMPLE_DOCUMENTS[0].chapters,
-        knowledgeUnits:
-          processed.knowledgeUnits && processed.knowledgeUnits.length > 0
-            ? processed.knowledgeUnits
-            : SAMPLE_DOCUMENTS[0].knowledgeUnits,
+        chapters: processed.chapters || [],
+        knowledgeUnits: processed.knowledgeUnits || [],
         pageCount: extraction.pageCount || 1,
         fileType: extraction.fileType,
       };
 
       setUploadedFile(newDoc);
+      setScopeChapterId('all');
       setExtractionSuccess(
         `Đã giải mã thành công tệp ${file.name.endsWith('.docx') ? 'Word DOCX' : file.name.endsWith('.pdf') ? 'PDF' : 'TXT'} (${extraction.pageCount} trang, ${extraction.text.length.toLocaleString('vi-VN')} ký tự chuẩn tiếng Việt UTF-8).`
       );
@@ -231,9 +219,9 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   };
 
   const handleSelectSample = (sample: SampleDocument) => {
-    setSelectedSample(sample);
     setExtractionError(null);
     setExtractionSuccess(null);
+    setScopeChapterId('all');
     setUploadedFile({
       name: sample.fileName,
       size: sample.fileSize,
@@ -248,6 +236,10 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
   const handleStart = () => {
     if (!isQuestionCountValid) return;
+    if (activeTab === 'upload' && !uploadedFile) {
+      setExtractionError('Vui lòng tải lên tài liệu hoặc chọn một tài liệu mẫu.');
+      return;
+    }
     if (activeTab === 'text' && isPastedBinary) {
       setExtractionError(
         'Văn bản dán chứa mã nhị phân PK / [Content_Types].xml. Vui lòng không sử dụng mã nhị phân để tạo đề.'
@@ -303,7 +295,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   };
 
   const currentChapters = React.useMemo(() => {
-    const raw = uploadedFile.chapters || SAMPLE_DOCUMENTS[0].chapters;
+    const raw = uploadedFile?.chapters || [];
     const seen = new Set<string>();
     const result: DocumentChapter[] = [];
     for (const c of raw) {
@@ -313,8 +305,8 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
         result.push(c);
       }
     }
-    return result.length > 0 ? result : raw;
-  }, [uploadedFile.chapters]);
+    return result;
+  }, [uploadedFile?.chapters]);
 
   const matrixChapters =
     scopeChapterId === 'all'
@@ -610,6 +602,21 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                       <span className="material-symbols-outlined text-[16px]">sync</span>
                       Chọn tài liệu khác từ máy tính
                     </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setUploadedFile(null);
+                        setScopeChapterId('all');
+                        setExtractionError(null);
+                        setExtractionSuccess(null);
+                        if (fileInputRef.current) fileInputRef.current.value = '';
+                      }}
+                      className="px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 rounded-lg transition-colors inline-flex items-center gap-1"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">delete</span>
+                      Xóa file
+                    </button>
                   </div>
                 ) : (
                   <div className="flex flex-col items-center gap-3">
@@ -618,12 +625,22 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                     </div>
                     <div>
                       <p className="font-semibold text-sm sm:text-base text-slate-900">
-                        Kéo thả file PDF, DOCX, TXT vào đây hoặc <span className="text-indigo-600 underline">duyệt từ máy</span>
+                        Kéo thả hoặc chọn tài liệu PDF, DOCX, TXT
                       </p>
                       <p className="text-xs text-slate-500 mt-1">
                         Hỗ trợ giáo trình, slide bài giảng, đề cương ôn tập (Tự động giải mã nhị phân DOCX & PDF)
                       </p>
                     </div>
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        fileInputRef.current?.click();
+                      }}
+                      className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-indigo-700"
+                    >
+                      Chọn tài liệu từ máy tính
+                    </button>
                   </div>
                 )}
               </div>
@@ -641,7 +658,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                       onClick={() => handleSelectSample(sample)}
                       id={`sample-doc-${sample.id}`}
                       className={`p-4 rounded-2xl border transition-all cursor-pointer text-left ${
-                        uploadedFile.name === sample.fileName
+                        uploadedFile?.name === sample.fileName
                           ? 'border-indigo-500 bg-indigo-50/60 shadow-xs ring-1 ring-indigo-500/30'
                           : 'border-slate-200 bg-white hover:border-indigo-300 hover:bg-indigo-50/30'
                       }`}
@@ -697,45 +714,62 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
           {activeTab === 'upload' && (
             <>
               {/* Structure Detection & Knowledge Unit Pre-Analysis */}
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
-                    <span className="material-symbols-outlined text-[18px] text-indigo-600">account_tree</span>
-                    Cấu trúc chương mục & Đơn vị kiến thức phát hiện trong tài liệu:
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setIsMatrixModalOpen(true)}
-                    className="text-xs text-indigo-700 font-bold hover:underline flex items-center gap-1"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">grid_view</span>
-                    Xem ma trận đặc tả đề thi
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                  {currentChapters.map((chap, idx) => (
-                    <div
-                      key={`${chap.id || 'chap'}-${idx}`}
-                      className="bg-white p-3 rounded-lg border border-slate-200 shadow-2xs space-y-1.5"
+              {uploadedFile && (
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                      <span className="material-symbols-outlined text-[18px] text-indigo-600">account_tree</span>
+                      Cấu trúc chương mục & Đơn vị kiến thức phát hiện trong tài liệu:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setIsMatrixModalOpen(true)}
+                      className="text-xs text-indigo-700 font-bold hover:underline flex items-center gap-1"
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-indigo-700 text-[11px]">Chương {idx + 1}</span>
-                        <span className="text-[10px] text-slate-400">Trang {chap.pageStart} - {chap.pageEnd}</span>
-                      </div>
-                      <h5 className="font-bold text-slate-900 text-xs line-clamp-1">{chap.title}</h5>
-                      <div className="space-y-0.5 pt-1 border-t border-slate-100 text-[11px] text-slate-600">
-                        {chap.sections.map((sec, sIdx) => (
-                          <div key={`${sec.id || 'sec'}-${sIdx}`} className="truncate flex items-center gap-1">
-                            <span className="text-slate-400">•</span>
-                            <span>{sec.sectionNumber} {sec.title}</span>
+                      <span className="material-symbols-outlined text-[16px]">grid_view</span>
+                      Xem ma trận đặc tả đề thi
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    {currentChapters.length > 0 ? (
+                      currentChapters.map((chap, idx) => (
+                        <div
+                          key={`${chap.id || 'chap'}-${idx}`}
+                          className="bg-white p-3 rounded-lg border border-slate-200 shadow-2xs space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-indigo-700 text-[11px]">
+                              Chương {idx + 1}
+                            </span>
+                            <span className="text-[10px] text-slate-400">
+                              Trang {chap.pageStart} - {chap.pageEnd}
+                            </span>
                           </div>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
+                          <h5 className="font-bold text-slate-900 text-xs line-clamp-1">
+                            {chap.title}
+                          </h5>
+                          <div className="space-y-0.5 pt-1 border-t border-slate-100 text-[11px] text-slate-600">
+                            {chap.sections.map((sec, sIdx) => (
+                              <div
+                                key={`${sec.id || 'sec'}-${sIdx}`}
+                                className="truncate flex items-center gap-1"
+                              >
+                                <span className="text-slate-400">•</span>
+                                <span>{sec.sectionNumber} {sec.title}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ))
+                    ) : (
+                      <p className="text-slate-500">
+                        Chưa phát hiện được cấu trúc chương mục trong tài liệu.
+                      </p>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Generator Controls Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
@@ -820,7 +854,11 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
                 <button
                   onClick={handleStart}
-                  disabled={isExtracting || !isQuestionCountValid}
+                  disabled={
+                    isExtracting ||
+                    !isQuestionCountValid ||
+                    (activeTab === 'upload' && !uploadedFile)
+                  }
                   id="btn-start-generating"
                   className="w-full sm:w-auto px-8 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-sm shadow-md shadow-indigo-500/20 hover:shadow-lg hover:-translate-y-0.5 transition-all flex items-center justify-center gap-2 cursor-pointer"
                 >

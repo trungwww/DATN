@@ -46,9 +46,10 @@ const TABS: { id: AdminTab; label: string }[] = [
 
 interface AdminDashboardProps {
   currentAdminId?: string;
+  onLogout: () => void;
 }
 
-export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentAdminId }) => {
+export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentAdminId, onLogout }) => {
   const [tab, setTab] = useState<AdminTab>('overview');
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [guestPage, setGuestPage] = useState<AdminGuestPageResponse>({
@@ -275,14 +276,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentAdminId }
             Trang quản trị hệ thống
           </h1>
         </div>
-        <button
-          type="button"
-          onClick={() => void loadDashboard(guestPage.offset)}
-          disabled={isLoading}
-          className="rounded-xl border border-indigo-200 bg-white px-4 py-2.5 text-sm font-bold text-indigo-700 shadow-sm hover:bg-indigo-50 disabled:opacity-50 cursor-pointer"
-        >
-          {isLoading ? 'Đang tải...' : 'Làm mới dữ liệu'}
-        </button>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => void loadDashboard(guestPage.offset)}
+            disabled={isLoading}
+            className="rounded-xl border border-indigo-200 bg-white px-4 py-2.5 text-sm font-bold text-indigo-700 shadow-sm hover:bg-indigo-50 disabled:opacity-50 cursor-pointer"
+          >
+            {isLoading ? 'Đang tải...' : 'Làm mới dữ liệu'}
+          </button>
+          <button
+            type="button"
+            onClick={onLogout}
+            className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 shadow-sm hover:bg-slate-50 cursor-pointer"
+          >
+            Đăng xuất
+          </button>
+        </div>
       </header>
 
       <nav className="flex gap-2 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-2">

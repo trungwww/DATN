@@ -1,5 +1,6 @@
 import express from 'express';
 import path from 'path';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer as createViteServer } from 'vite';
 import dotenv from 'dotenv';
 import { processDocument } from './server/documentProcessor';
@@ -136,6 +137,27 @@ interface AdminRequest extends express.Request {
   adminUser?: AccountUser;
 }
 
+interface AdminSession {
+  email: string;
+  expiresAtMs: number;
+}
+
+const adminSessions = new Map<string, AdminSession>();
+
+function getAdminSessionToken(req: express.Request): string | null {
+  const cookie = req.headers.cookie
+    ?.split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith('quizai_admin_session='));
+  return cookie ? cookie.slice('quizai_admin_session='.length) : null;
+}
+
+function matchesAdminCredential(actual: string, expected: string): boolean {
+  const actualHash = createHash('sha256').update(actual).digest();
+  const expectedHash = createHash('sha256').update(expected).digest();
+  return timingSafeEqual(actualHash, expectedHash);
+}
+
 function isSameOriginMutation(req: express.Request): boolean {
   const method = req.method.toUpperCase();
   if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return true;
@@ -184,6 +206,24 @@ async function requireAdminMiddleware(
       });
       return;
     }
+    const adminToken = getAdminSessionToken(req);
+    if (adminToken) {
+      const tokenHash = hashSessionToken(adminToken);
+      const session = adminSessions.get(tokenHash);
+      if (session && session.expiresAtMs > Date.now()) {
+        req.adminUser = {
+          id: 'fixed-admin',
+          email: session.email,
+          displayName: 'QuizzAI Admin',
+          role: 'admin',
+          status: 'active',
+        };
+        next();
+        return;
+      }
+      if (session) adminSessions.delete(tokenHash);
+    }
+
     const user = await getRequestUser(req);
     if (!user || user.role !== 'admin' || user.status === 'banned') {
       res.status(403).json({
@@ -223,6 +263,26 @@ function clearSessionCookie(req: express.Request, res: express.Response): void {
   res.append(
     'Set-Cookie',
     `quizai_session=; HttpOnly${cookieAttrs}; Path=/; Max-Age=0`
+  );
+}
+
+function setAdminSessionCookie(req: express.Request, res: express.Response, token: string): void {
+  const cookieAttrs = isHttpsRequest(req)
+    ? '; SameSite=None; Secure; Partitioned'
+    : '; SameSite=Lax';
+  res.append(
+    'Set-Cookie',
+    `quizai_admin_session=${token}; HttpOnly${cookieAttrs}; Path=/; Max-Age=${SESSION_MAX_AGE_SECONDS}`
+  );
+}
+
+function clearAdminSessionCookie(req: express.Request, res: express.Response): void {
+  const cookieAttrs = isHttpsRequest(req)
+    ? '; SameSite=None; Secure; Partitioned'
+    : '; SameSite=Lax';
+  res.append(
+    'Set-Cookie',
+    `quizai_admin_session=; HttpOnly${cookieAttrs}; Path=/; Max-Age=0`
   );
 }
 
@@ -806,7 +866,70 @@ async function startServer() {
     }
   });
 
+  app.post('/api/admin/login', (req, res) => {
+    if (!isSameOriginMutation(req)) {
+      res.status(403).json({ error: 'Yêu cầu không hợp lệ từ nguồn khác.' });
+      return;
+    }
+    const body: unknown = req.body;
+    if (!isObjectRecord(body)) {
+      res.status(400).json({ error: 'Thông tin đăng nhập không hợp lệ.' });
+      return;
+    }
+    const email = typeof body.email === 'string' ? normalizeEmail(body.email) : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!isValidEmail(email) || password.length === 0 || password.length > 128) {
+      res.status(401).json({ error: 'Email hoặc mật khẩu không chính xác.' });
+      return;
+    }
+    const configuredEmail = process.env.ADMIN_EMAIL;
+    const configuredPassword = process.env.ADMIN_PASSWORD;
+    if (!configuredEmail || !configuredPassword) {
+      console.error('[QuizAI][admin-login] ADMIN_EMAIL and ADMIN_PASSWORD must be configured.');
+      res.status(503).json({ error: 'Thông tin đăng nhập quản trị chưa được cấu hình.' });
+      return;
+    }
+
+    if (
+      !matchesAdminCredential(email, normalizeEmail(configuredEmail)) ||
+      !matchesAdminCredential(password, configuredPassword)
+    ) {
+      res.status(401).json({ error: 'Email hoặc mật khẩu không chính xác.' });
+      return;
+    }
+
+    const token = createSessionToken();
+    const expiresAtMs = Date.now() + SESSION_MAX_AGE_SECONDS * 1000;
+    for (const [hash, session] of adminSessions) {
+      if (session.expiresAtMs <= Date.now()) adminSessions.delete(hash);
+    }
+    adminSessions.set(hashSessionToken(token), { email, expiresAtMs });
+    setAdminSessionCookie(req, res, token);
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      isAdmin: true,
+      user: {
+        id: 'fixed-admin',
+        email: normalizeEmail(configuredEmail),
+        displayName: 'QuizzAI Admin',
+        role: 'admin',
+      },
+    });
+  });
+
   app.use('/api/admin', requireAdminMiddleware);
+
+  app.get('/api/admin/session', (req: AdminRequest, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json({ isAdmin: true, user: req.adminUser });
+  });
+
+  app.post('/api/admin/logout', (req, res) => {
+    const token = getAdminSessionToken(req);
+    if (token) adminSessions.delete(hashSessionToken(token));
+    clearAdminSessionCookie(req, res);
+    res.status(204).end();
+  });
 
   app.get(['/api/admin/overview', '/api/admin/stats'], async (_req, res) => {
     try {
@@ -1675,6 +1798,15 @@ async function startServer() {
         questionsPerChapter,
       } as const;
 
+      if (!getConfiguredApiKey()) {
+        res.status(503).json({
+          error: 'Chưa cấu hình API Key Gemini trên máy chủ. Vui lòng thiết lập GEMINI_API_KEY.',
+          code: 'MISSING_API_KEY',
+          step: 'gdpt-generate',
+        });
+        return;
+      }
+
       const recordGdptResult = async (result: Awaited<ReturnType<typeof generateGdptQuestions>>) => {
         if (result.quizSet && result.quizSet.questions.length > 0) {
           if (actor.type === 'guest') {
@@ -1699,18 +1831,26 @@ async function startServer() {
         res.setHeader('Connection', 'keep-alive');
         res.flushHeaders?.();
 
+        const abortController = new AbortController();
+        res.once('close', () => {
+          if (!res.writableEnded) abortController.abort();
+        });
+
         const sendEvent = (eventName: string, data: unknown) => {
-          res.write(`event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`);
+          if (!res.destroyed && !res.writableEnded) {
+            res.write(`event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`);
+          }
         };
 
         try {
           const result = await generateGdptQuestions(input, (stepEvent) => {
             sendEvent('progress', stepEvent);
-          });
+          }, abortController.signal);
           await recordGdptResult(result);
           sendEvent('result', result);
           res.end();
         } catch (err: any) {
+          if (abortController.signal.aborted || res.destroyed) return;
           const status = err instanceof AiServiceError ? err.statusCode : 500;
           console.error('[QuizAI][gdpt-generate][stream] Error:', err);
           sendEvent('error', {

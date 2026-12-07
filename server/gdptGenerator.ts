@@ -161,8 +161,9 @@ async function generateSingleChapterQuestions(params: {
   chapter: string;
   count: number;
   includeChapterField: boolean;
+  signal?: AbortSignal;
 }): Promise<{ items: GdptQuestionItem[]; droppedCount: number }> {
-  const { subject, grade, chapter, count, includeChapterField } = params;
+  const { subject, grade, chapter, count, includeChapterField, signal } = params;
   const dist = computeGdptDifficultyCounts(count);
 
   const userPrompt = `Hãy tạo cho tôi ${count} câu hỏi trắc nghiệm chuẩn Chương trình GDPT 2018 cho môn học sau:
@@ -215,13 +216,15 @@ Lưu ý chống ảo giác: Nếu chương/chủ đề "${chapter}" không rõ r
     step: 'gdpt-generate',
     primaryModel: GDPT_PRIMARY_MODEL,
     fallbackModel: GDPT_FALLBACK_MODEL,
-    timeoutMs: 60000,
+    timeoutMs: 40000,
     maxRetries: 2,
-    fn: (ai, model) =>
+    signal,
+    fn: (ai, model, abortSignal) =>
       ai.models.generateContent({
         model,
         contents: userPrompt,
         config: {
+          abortSignal,
           systemInstruction: GDPT_SYSTEM_PROMPT,
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           responseMimeType: 'application/json',
@@ -372,7 +375,8 @@ export function buildGdptQuizSet(params: {
 
 export async function generateGdptQuestions(
   input: GdptGenerateInput,
-  onProgress?: (event: PipelineStepEvent) => void
+  onProgress?: (event: PipelineStepEvent) => void,
+  signal?: AbortSignal
 ): Promise<GdptGenerateResponse> {
   const subject = input.subject.trim();
   const grade = input.grade.trim();
@@ -404,6 +408,14 @@ export async function generateGdptQuestions(
   let totalDropped = 0;
 
   for (let i = 0; i < chapters.length; i++) {
+    if (signal?.aborted) {
+      throw new AiServiceError('Yêu cầu đã bị hủy.', {
+        statusCode: 499,
+        code: 'REQUEST_ABORTED',
+        step: 'gdpt-generate',
+        retryable: false,
+      });
+    }
     const chapter = chapters[i];
     onProgress?.({
       step: 'gdpt-generating',
@@ -421,6 +433,7 @@ export async function generateGdptQuestions(
       chapter,
       count: questionsPerChapter,
       includeChapterField: mode === 'batch',
+      signal,
     });
 
     totalDropped += droppedCount;

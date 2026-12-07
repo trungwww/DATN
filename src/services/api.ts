@@ -113,6 +113,33 @@ export async function loginAccountApi(email: string, password: string): Promise<
   return data.user;
 }
 
+export async function loginAdminApi(email: string, password: string): Promise<AccountUser> {
+  const res = await fetch('/api/admin/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  });
+  if (!res.ok) throw new Error(await readApiError(res, 'Không thể đăng nhập quản trị.'));
+  const data = (await res.json()) as { user: AccountUser; isAdmin: boolean };
+  if (!data.isAdmin || data.user.role !== 'admin') {
+    throw new Error('Phản hồi đăng nhập quản trị không hợp lệ.');
+  }
+  return data.user;
+}
+
+export async function getAdminSessionApi(): Promise<AccountUser | null> {
+  const res = await fetch('/api/admin/session', { cache: 'no-store' });
+  if (res.status === 401 || res.status === 403) return null;
+  if (!res.ok) throw new Error(await readApiError(res, 'Không thể xác minh phiên quản trị.'));
+  const data = (await res.json()) as { user: AccountUser; isAdmin: boolean };
+  return data.isAdmin && data.user.role === 'admin' ? data.user : null;
+}
+
+export async function logoutAdminApi(): Promise<void> {
+  const res = await fetch('/api/admin/logout', { method: 'POST' });
+  if (!res.ok) throw new Error(await readApiError(res, 'Không thể đăng xuất quản trị.'));
+}
+
 export async function registerAccountApi(
   email: string,
   password: string,
@@ -613,7 +640,8 @@ export async function printDocumentApi(
 async function consumeSsePost<T>(
   url: string,
   payload: Record<string, unknown>,
-  onProgress?: (event: PipelineStepEvent) => void
+  onProgress?: (event: PipelineStepEvent) => void,
+  signal?: AbortSignal
 ): Promise<T> {
   const res = await fetch(url, {
     method: 'POST',
@@ -622,6 +650,7 @@ async function consumeSsePost<T>(
       Accept: 'text/event-stream',
     }),
     body: JSON.stringify({ ...payload, stream: true }),
+    signal,
   });
 
   const contentType = (res.headers.get('content-type') || '').toLowerCase();
@@ -784,11 +813,13 @@ export async function generateGdptQuestionsStreamApi(
     chapters: string[];
     questionsPerChapter: number;
   },
-  onProgress?: (event: PipelineStepEvent) => void
+  onProgress?: (event: PipelineStepEvent) => void,
+  signal?: AbortSignal
 ): Promise<GdptGenerateResponse> {
   return consumeSsePost<GdptGenerateResponse>(
     '/api/ai/gdpt-generate',
     params,
-    onProgress
+    onProgress,
+    signal
   );
 }

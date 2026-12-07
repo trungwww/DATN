@@ -16,7 +16,6 @@ import {
 import {
   INITIAL_QUIZ_SET,
   INITIAL_QUIZ_ATTEMPT,
-  RECENT_QUIZZES_LIST,
   SAMPLE_DOCUMENTS,
 } from './data/sampleData';
 import {
@@ -33,6 +32,8 @@ import {
   submitPublicQuizAttemptApi,
   saveQuizApi,
   trackVisitorApi,
+  getAdminSessionApi,
+  logoutAdminApi,
 } from './services/api';
 import { buildReviewQuizSet } from './utils/quizReview';
 import { AuthScreen } from './components/AuthScreen';
@@ -50,6 +51,7 @@ import { SampleModal } from './components/SampleModal';
 import { Footer } from './components/Footer';
 import { PublicQuizCatalogScreen } from './components/PublicQuizCatalogScreen';
 import { AdminDashboard } from './components/AdminDashboard';
+import { AdminLogin } from './components/AdminLogin';
 
 type LibraryReturnTab = 'quizzes' | 'history';
 
@@ -74,10 +76,117 @@ function getOrCreateVisitorId(): string | null {
 }
 
 export default function App() {
+  const [pathname, setPathname] = useState(window.location.pathname);
+
+  useEffect(() => {
+    const handlePopState = () => setPathname(window.location.pathname);
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  return pathname.startsWith('/admin') ? (
+    <AdminPortal pathname={pathname} />
+  ) : (
+    <UserApp />
+  );
+}
+
+function AdminPortal({ pathname }: { pathname: string }) {
+  const [admin, setAdmin] = useState<AccountUser | null>(null);
+  const [isChecking, setIsChecking] = useState(pathname !== '/admin/login');
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (pathname === '/admin/login') {
+      setIsChecking(false);
+      setError(null);
+      return;
+    }
+
+    let isCurrent = true;
+    setIsChecking(true);
+    setError(null);
+    void getAdminSessionApi()
+      .then((session) => {
+        if (!isCurrent) return;
+        if (!session) {
+          window.location.replace('/admin/login');
+          return;
+        }
+        setAdmin(session);
+        if (pathname !== '/admin') window.location.replace('/admin');
+      })
+      .catch(() => {
+        if (isCurrent) window.location.replace('/admin/login');
+      })
+      .finally(() => {
+        if (isCurrent) setIsChecking(false);
+      });
+
+    return () => {
+      isCurrent = false;
+    };
+  }, [pathname]);
+
+  const handleAdminLogout = async () => {
+    try {
+      await logoutAdminApi();
+      window.location.replace('/admin/login');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Không thể đăng xuất quản trị.');
+    }
+  };
+
+  if (pathname === '/admin/login') {
+    return (
+      <AdminLogin
+        onAuthenticated={() => window.location.replace('/admin')}
+      />
+    );
+  }
+
+  if (isChecking) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-slate-50">
+        <p className="text-sm font-semibold text-slate-600">Đang xác minh phiên quản trị...</p>
+      </main>
+    );
+  }
+
+  if (error || !admin) {
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-slate-50 px-4 text-center">
+        <p role="alert" className="text-sm font-semibold text-rose-700">
+          {error || 'Không thể xác minh phiên quản trị.'}
+        </p>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700"
+        >
+          Thử lại
+        </button>
+      </main>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-50">
+      {error && (
+        <p role="alert" className="bg-rose-50 px-4 py-3 text-center text-sm text-rose-800">
+          {error}
+        </p>
+      )}
+      <AdminDashboard currentAdminId={admin.id} onLogout={() => void handleAdminLogout()} />
+    </div>
+  );
+}
+
+function UserApp() {
   const [currentScreen, setCurrentScreen] = useState<ScreenId>('upload');
-  const [activeQuizSet, setActiveQuizSet] = useState<QuizSet>(INITIAL_QUIZ_SET);
+  const [activeQuizSet, setActiveQuizSet] = useState<QuizSet | null>(null);
   const [activeAttempt, setActiveAttempt] = useState<QuizAttempt>(INITIAL_QUIZ_ATTEMPT);
-  const [allQuizzes, setAllQuizzes] = useState<QuizSet[]>(RECENT_QUIZZES_LIST);
+  const [allQuizzes, setAllQuizzes] = useState<QuizSet[]>([]);
   const [allAttempts, setAllAttempts] = useState<QuizAttemptRecord[]>([]);
   const [allDocuments, setAllDocuments] = useState<(SampleDocument | DocumentSource)[]>(SAMPLE_DOCUMENTS);
   const [isSampleModalOpen, setIsSampleModalOpen] = useState<boolean>(false);
@@ -119,7 +228,6 @@ export default function App() {
     setAllAttempts(records);
 
     const quizzesById = new Map<string, QuizSet>();
-    for (const quiz of RECENT_QUIZZES_LIST) quizzesById.set(quiz.id, quiz);
     for (const quiz of savedQuizzes) quizzesById.set(quiz.id, quiz);
     for (const record of records) {
       if (record.attemptType === 'quiz') quizzesById.set(record.quizSet.id, record.quizSet);
@@ -189,12 +297,8 @@ export default function App() {
       } else {
         setAllAttempts([]);
         await refreshGuestQuota();
-        if (window.location.pathname === '/admin') {
-          setGuestAccess(false);
-        } else {
-          setGuestAccess(true);
-          setCurrentScreen('upload');
-        }
+        setGuestAccess(true);
+        setCurrentScreen('upload');
       }
     } catch (error) {
       setAuthError(
@@ -221,30 +325,6 @@ export default function App() {
       console.error('[QuizAI][analytics-session] Error:', error);
     }
   }, []);
-
-  useEffect(() => {
-    if (!currentUser || window.location.pathname !== '/admin') return;
-    if (currentUser.role === 'admin') {
-      setCurrentScreen('admin-dashboard');
-    } else {
-      window.history.replaceState({}, '', '/');
-      setCurrentScreen('upload');
-    }
-  }, [currentUser]);
-
-  useEffect(() => {
-    const handlePopState = () => {
-      if (window.location.pathname === '/admin') {
-        if (currentUser?.role === 'admin') setCurrentScreen('admin-dashboard');
-        return;
-      }
-      if (currentScreen === 'admin-dashboard') {
-        setCurrentScreen(currentUser ? 'upload' : 'public-quizzes');
-      }
-    };
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, [currentUser, currentScreen]);
 
   // Generation parameters state
   const [generationConfig, setGenerationConfig] = useState<{
@@ -374,8 +454,8 @@ export default function App() {
       setGuestAccess(true);
       setActivePublicQuiz(false);
       setAllAttempts([]);
-      setAllQuizzes(RECENT_QUIZZES_LIST);
-      setActiveQuizSet(INITIAL_QUIZ_SET);
+      setAllQuizzes([]);
+      setActiveQuizSet(null);
       setActiveAttempt(INITIAL_QUIZ_ATTEMPT);
       setActiveAttemptType('quiz');
       setReviewSourceAttemptId(undefined);
@@ -452,6 +532,11 @@ export default function App() {
   };
 
   const handleSubmitQuiz = async (attempt: QuizAttempt): Promise<boolean | void> => {
+    if (!activeQuizSet || activeQuizSet.questions.length === 0) {
+      setCurrentScreen('quiz-detail');
+      return false;
+    }
+
     if (activePublicQuiz && activeAttemptType === 'quiz') {
       setIsPublicSubmitting(true);
       setPublicQuizError(null);
@@ -603,13 +688,8 @@ export default function App() {
   };
 
   const handleNavigateScreen = (screen: ScreenId) => {
-    if (screen === 'admin-dashboard' && currentUser?.role !== 'admin') {
-      if (!currentUser) {
-        setGuestAccess(false);
-        window.history.pushState({}, '', '/admin');
-      } else {
-        setAccountDataError('Tài khoản của bạn không có quyền truy cập trang Quản trị.');
-      }
+    if (screen === 'admin-dashboard') {
+      window.location.assign('/admin');
       return;
     }
     if (!currentUser && screen === 'library-history') {
@@ -619,11 +699,6 @@ export default function App() {
       return;
     }
     if (screen === 'library-history') setLibraryInitialTab('documents');
-    if (screen === 'admin-dashboard') {
-      window.history.pushState({}, '', '/admin');
-    } else if (window.location.pathname === '/admin') {
-      window.history.pushState({}, '', '/');
-    }
     setCurrentScreen(screen);
   };
 
@@ -652,7 +727,7 @@ export default function App() {
       <Header
         currentScreen={currentScreen}
         onNavigate={handleNavigateScreen}
-        quizTitle={activeQuizSet.title}
+        quizTitle={activeQuizSet?.title || ''}
         hasActiveQuiz={!!activeQuizSet}
         onStartWorkspace={handleStartWorkspace}
         currentUser={currentUser}
@@ -685,10 +760,6 @@ export default function App() {
               />
             )}
           </>
-        )}
-
-        {currentScreen === 'admin-dashboard' && currentUser?.role === 'admin' && (
-          <AdminDashboard currentAdminId={currentUser.id} />
         )}
 
         {currentScreen === 'upload' && (
@@ -765,7 +836,7 @@ export default function App() {
           />
         )}
 
-        {currentScreen === 'quiz-taking' && (
+        {currentScreen === 'quiz-taking' && activeQuizSet && activeQuizSet.questions.length > 0 && (
           <QuizTakingScreen
             quizSet={activeQuizSet}
             onSubmitQuiz={handleSubmitQuiz}
@@ -782,7 +853,7 @@ export default function App() {
           />
         )}
 
-        {currentScreen === 'quiz-result' && (
+        {currentScreen === 'quiz-result' && activeQuizSet && activeQuizSet.questions.length > 0 && (
           <QuizResultScreen
             attempt={activeAttempt}
             quizSet={activeQuizSet}
@@ -809,7 +880,7 @@ export default function App() {
           />
         )}
 
-        {currentScreen === 'quiz-review' && (
+        {currentScreen === 'quiz-review' && activeQuizSet && activeQuizSet.questions.length > 0 && (
           <QuizReviewScreen
             attempt={activeAttempt}
             quizSet={activeQuizSet}
@@ -819,7 +890,7 @@ export default function App() {
           />
         )}
 
-        {currentScreen === 'quiz-edit' && (
+        {currentScreen === 'quiz-edit' && activeQuizSet && activeQuizSet.questions.length > 0 && (
           <QuizEditScreen
             quizSet={activeQuizSet}
             onSaveQuiz={handleSaveQuizEdits}

@@ -276,23 +276,59 @@ function classifyProviderError(err: any, step: string): AiServiceError {
   );
 }
 
-async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, step: string): Promise<T> {
+async function withTimeout<T>(
+  run: (signal: AbortSignal) => Promise<T>,
+  timeoutMs: number,
+  step: string,
+  requestSignal?: AbortSignal
+): Promise<T> {
+  if (requestSignal?.aborted) {
+    throw new AiServiceError('Yêu cầu đã bị hủy.', {
+      statusCode: 499,
+      code: 'REQUEST_ABORTED',
+      step,
+      retryable: false,
+    });
+  }
+
+  const controller = new AbortController();
   let timer: NodeJS.Timeout | undefined;
+  let timedOut = false;
+  const timeoutMessage =
+    step === 'gdpt-generate'
+      ? 'Quá thời gian xử lý (Timeout). Vui lòng thử lại với chủ đề ngắn hơn.'
+      : `Bước "${step}" vượt quá thời gian chờ (${Math.round(timeoutMs / 1000)}s).`;
+  const timeoutError = new AiServiceError(
+    timeoutMessage,
+    { statusCode: 504, code: 'TIMEOUT', step, retryable: true }
+  );
+  const abortRequest = () => controller.abort();
+  requestSignal?.addEventListener('abort', abortRequest, { once: true });
+
   const timeoutPromise = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
-      reject(
-        new AiServiceError(
-          `Bước "${step}" vượt quá thời gian chờ (${Math.round(timeoutMs / 1000)}s).`,
-          { statusCode: 504, code: 'TIMEOUT', step, retryable: true }
-        )
-      );
+      timedOut = true;
+      controller.abort();
+      reject(timeoutError);
     }, timeoutMs);
   });
 
   try {
-    return await Promise.race([promise, timeoutPromise]);
+    return await Promise.race([run(controller.signal), timeoutPromise]);
+  } catch (error) {
+    if (timedOut) throw timeoutError;
+    if (requestSignal?.aborted) {
+      throw new AiServiceError('Yêu cầu đã bị hủy.', {
+        statusCode: 499,
+        code: 'REQUEST_ABORTED',
+        step,
+        retryable: false,
+      });
+    }
+    throw error;
   } finally {
     if (timer) clearTimeout(timer);
+    requestSignal?.removeEventListener('abort', abortRequest);
   }
 }
 
@@ -302,7 +338,8 @@ export async function callGeminiWithRetry<T = GenerateContentResponse>(options: 
   maxRetries?: number;
   primaryModel?: string;
   fallbackModel?: string | null;
-  fn: (ai: GoogleGenAI, model: string) => Promise<GenerateContentResponse>;
+  signal?: AbortSignal;
+  fn: (ai: GoogleGenAI, model: string, signal: AbortSignal) => Promise<GenerateContentResponse>;
   transform?: (response: GenerateContentResponse) => T;
 }): Promise<T> {
   const {
@@ -314,6 +351,7 @@ export async function callGeminiWithRetry<T = GenerateContentResponse>(options: 
     maxRetries = 3,
     primaryModel = AI_MODEL,
     fallbackModel = FALLBACK_AI_MODEL,
+    signal,
     fn,
     transform,
   } = options;
@@ -326,12 +364,25 @@ export async function callGeminiWithRetry<T = GenerateContentResponse>(options: 
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     await waitForGeminiRequestSlot();
+    if (signal?.aborted) {
+      throw new AiServiceError('Yêu cầu đã bị hủy.', {
+        statusCode: 499,
+        code: 'REQUEST_ABORTED',
+        step,
+        retryable: false,
+      });
+    }
     const startMs = Date.now();
     try {
       console.log(
         `[QuizAI][${step}] Attempt ${attempt + 1}/${maxRetries + 1} (${currentModel}) starting...`
       );
-      const response = await withTimeout(fn(ai, currentModel), timeoutMs, step);
+      const response = await withTimeout(
+        (attemptSignal) => fn(ai, currentModel, attemptSignal),
+        timeoutMs,
+        step,
+        signal
+      );
       const elapsed = Date.now() - startMs;
       console.log(
         `[QuizAI][${step}] Attempt ${attempt + 1} (${currentModel}) succeeded in ${elapsed}ms.`
@@ -342,6 +393,14 @@ export async function callGeminiWithRetry<T = GenerateContentResponse>(options: 
       }
       return response as unknown as T;
     } catch (err: any) {
+      if (signal?.aborted) {
+        throw new AiServiceError('Yêu cầu đã bị hủy.', {
+          statusCode: 499,
+          code: 'REQUEST_ABORTED',
+          step,
+          retryable: false,
+        });
+      }
       const classified = classifyProviderError(err, step);
       lastError = classified;
       modelErrors.set(currentModel, classified);
@@ -401,7 +460,12 @@ export async function callGeminiWithRetry<T = GenerateContentResponse>(options: 
         continue;
       }
 
-      if (!classified.retryable || attempt >= maxRetries || classified.code === 'QUOTA_EXHAUSTED') {
+      if (
+        !classified.retryable ||
+        attempt >= maxRetries ||
+        classified.code === 'QUOTA_EXHAUSTED' ||
+        (step === 'gdpt-generate' && classified.code === 'TIMEOUT')
+      ) {
         throw classified;
       }
 

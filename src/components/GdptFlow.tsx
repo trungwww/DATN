@@ -114,14 +114,8 @@ export const GdptFlow: React.FC<GdptFlowProps> = ({ onQuizCreated }) => {
   const [subject, setSubject] = useState<string>('Địa lí');
   const [customSubject, setCustomSubject] = useState<string>('');
   const [grade, setGrade] = useState<string>('Lớp 10');
-  const [singleChapter, setSingleChapter] = useState<string>(
-    'Chương 1 - Sử dụng bản đồ trong học tập và đời sống (bao gồm: Hệ tọa độ địa lý, Phương pháp biểu hiện các đối tượng địa lý trên bản đồ, Sử dụng bản đồ trong học tập và đời sống)'
-  );
-  const [batchChapters, setBatchChapters] = useState<string[]>([
-    'Chương 1: Sử dụng bản đồ trong học tập và đời sống',
-    'Chương 2: Trái Đất và các hệ quả chuyển động',
-    'Chương 3: Cấu trúc của Trái Đất, thạch quyển, thuyết kiến tạo mảng',
-  ]);
+  const [singleChapter, setSingleChapter] = useState<string>('');
+  const [batchChapters, setBatchChapters] = useState<string[]>(['']);
   const [questionsPerChapter, setQuestionsPerChapter] = useState<number>(10);
 
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
@@ -210,6 +204,9 @@ export const GdptFlow: React.FC<GdptFlowProps> = ({ onQuizCreated }) => {
       },
     ]);
 
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 45000);
+
     try {
       const response = await generateGdptQuestionsStreamApi(
         {
@@ -221,14 +218,22 @@ export const GdptFlow: React.FC<GdptFlowProps> = ({ onQuizCreated }) => {
         },
         (event) => {
           setLogs((prev) => [...prev, event]);
-        }
+        },
+        controller.signal
       );
 
       setResult(response);
       setResultView('cards');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Không thể tạo câu hỏi GDPT 2018.');
+      setErrorMsg(
+        controller.signal.aborted
+          ? 'Quá thời gian xử lý (Timeout). Vui lòng thử lại với chủ đề ngắn hơn.'
+          : err instanceof Error
+            ? err.message
+            : 'Không thể tạo câu hỏi GDPT 2018.'
+      );
     } finally {
+      window.clearTimeout(timeoutId);
       setIsGenerating(false);
     }
   };
@@ -397,7 +402,6 @@ export const GdptFlow: React.FC<GdptFlowProps> = ({ onQuizCreated }) => {
             value={singleChapter}
             disabled={isGenerating}
             onChange={(e) => setSingleChapter(e.target.value)}
-            placeholder="Ví dụ: Chương 1 - Sử dụng bản đồ trong học tập và đời sống (Hệ tọa độ địa lý, Phương pháp biểu hiện đối tượng địa lý...)"
             className="w-full p-3 bg-white border border-slate-300 rounded-xl text-xs sm:text-sm text-slate-800 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
           />
         </div>
@@ -428,7 +432,6 @@ export const GdptFlow: React.FC<GdptFlowProps> = ({ onQuizCreated }) => {
                   value={chap}
                   disabled={isGenerating}
                   onChange={(e) => handleUpdateBatchChapter(idx, e.target.value)}
-                  placeholder={`Tên chương ${idx + 1} (ví dụ: Chương ${idx + 1}: ...)`}
                   className="flex-1 p-2.5 bg-white border border-slate-300 rounded-xl text-xs text-slate-800 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
                 />
                 {batchChapters.length > 1 && (

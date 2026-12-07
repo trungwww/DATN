@@ -3,6 +3,7 @@ import test from 'node:test';
 import { GenerateContentResponse } from '@google/genai';
 import {
   AI_MODEL,
+  AiServiceError,
   callGeminiWithRetry,
   FALLBACK_AI_MODEL,
 } from './geminiClient';
@@ -75,6 +76,47 @@ test('retries the primary model when the fallback quota is exhausted', async () 
 
     assert.equal(result, 'ok');
     assert.deepEqual(models, [AI_MODEL, FALLBACK_AI_MODEL, AI_MODEL]);
+  } finally {
+    if (previousApiKey === undefined) {
+      delete process.env.GEMINI_API_KEY;
+    } else {
+      process.env.GEMINI_API_KEY = previousApiKey;
+    }
+  }
+});
+
+test('aborts the Gemini request when its timeout expires', async () => {
+  const previousApiKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = previousApiKey || 'test-key';
+  let requestAborted = false;
+  let attempts = 0;
+
+  try {
+    await assert.rejects(
+      callGeminiWithRetry({
+        step: 'gdpt-generate',
+        timeoutMs: 1000,
+        maxRetries: 2,
+        fallbackModel: null,
+        fn: async (_ai, _model, signal) => {
+          attempts += 1;
+          return new Promise<GenerateContentResponse>((_resolve, reject) => {
+            signal.addEventListener(
+              'abort',
+              () => {
+                requestAborted = true;
+                reject(new Error('aborted'));
+              },
+              { once: true }
+            );
+          });
+        },
+      }),
+      (error: unknown) => error instanceof AiServiceError && error.code === 'TIMEOUT'
+    );
+
+    assert.equal(requestAborted, true);
+    assert.equal(attempts, 1);
   } finally {
     if (previousApiKey === undefined) {
       delete process.env.GEMINI_API_KEY;

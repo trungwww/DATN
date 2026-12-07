@@ -128,9 +128,14 @@ MYSQL_PORT=3306
 MYSQL_DATABASE=quizz_ai
 MYSQL_USER=root
 MYSQL_PASSWORD=
+
+ADMIN_EMAIL=admin@example.com
+ADMIN_PASSWORD=replace_with_a_strong_password
 ```
 
 Tạo khóa Gemini tại [Google AI Studio](https://aistudio.google.com/app/apikey).
+
+Đặt `ADMIN_EMAIL` và `ADMIN_PASSWORD` trong `.env` để cấu hình tài khoản đăng nhập tại `/admin/login`. Phiên quản trị được lưu bằng cookie riêng, độc lập với phiên tài khoản thường và không cần truy vấn database để đăng nhập.
 
 Trong XAMPP, khởi động dịch vụ **MySQL**. Nếu tài khoản MySQL có mật khẩu, điền mật khẩu vào `MYSQL_PASSWORD`. Tài khoản cần quyền tạo database và bảng khi chạy lần đầu.
 
