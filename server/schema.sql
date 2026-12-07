@@ -79,9 +79,11 @@ CREATE TABLE IF NOT EXISTS quizai_users (
   password_hash VARCHAR(255) NOT NULL,
   created_at VARCHAR(40) NOT NULL,
   role ENUM('user', 'admin') NOT NULL DEFAULT 'user',
+  status ENUM('active', 'banned') NOT NULL DEFAULT 'active',
   last_login_at DATETIME NULL,
   PRIMARY KEY (id),
-  UNIQUE KEY uq_quizai_user_email (email)
+  UNIQUE KEY uq_quizai_user_email (email),
+  KEY idx_quizai_user_status (status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS quizai_visitors (

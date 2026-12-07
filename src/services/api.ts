@@ -16,7 +16,7 @@ import {
   AccountUser,
   AdminAttemptStats,
   AdminDraftQuestion,
-  AdminGuestStats,
+  AdminGuestPageResponse,
   AdminOverview,
   AdminQuizStats,
   AdminUserStats,
@@ -55,16 +55,28 @@ function getGuestHeaders(extra: Record<string, string> = {}): Record<string, str
 }
 
 async function readApiError(res: Response, fallback: string): Promise<string> {
-  const errorData: unknown = await res.json().catch(() => null);
-  if (
-    typeof errorData === 'object' &&
-    errorData !== null &&
-    'error' in errorData &&
-    typeof errorData.error === 'string'
-  ) {
-    return errorData.error;
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  if (contentType.includes('application/json')) {
+    const errorData: unknown = await res.json().catch(() => null);
+    if (typeof errorData === 'object' && errorData !== null) {
+      const rec = errorData as Record<string, unknown>;
+      const msg = typeof rec.error === 'string' ? rec.error.trim() : '';
+      const detail = typeof rec.detail === 'string' ? rec.detail.trim() : '';
+      if (msg && detail && !msg.includes(detail)) {
+        return `${msg} (${detail})`;
+      }
+      if (msg) return msg;
+    }
+    return `${fallback} (HTTP ${res.status})`;
   }
-  return fallback;
+  const rawText = await res.text().catch(() => '');
+  if (rawText) {
+    console.error(`[QuizAI][API ${res.status}] Non-JSON error response:`, rawText.slice(0, 300));
+  }
+  if (res.status === 403) return 'Truy cập bị từ chối: Tài khoản không có quyền Quản trị viên (403).';
+  if (res.status === 404) return `Không tìm thấy API endpoint (${res.status}).`;
+  if (res.status === 503) return 'Không thể kết nối cơ sở dữ liệu hoặc dịch vụ tạm gián đoạn (503).';
+  return `${fallback} (HTTP ${res.status})`;
 }
 
 export async function getCurrentUserApi(): Promise<AccountUser | null> {
@@ -256,10 +268,16 @@ export async function saveQuizApi(quizSet: QuizSet): Promise<QuizSet> {
 }
 
 export async function getAdminOverviewApi(): Promise<AdminOverview> {
-  const res = await fetch('/api/admin/overview');
+  const res = await fetch('/api/admin/stats');
   if (!res.ok) throw new Error(await readApiError(res, 'Không thể tải thống kê quản trị.'));
-  const data = (await res.json()) as { overview: AdminOverview };
-  return data.overview;
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  if (!contentType.includes('application/json')) {
+    const rawText = await res.text().catch(() => '');
+    console.error('[QuizAI][admin-stats] Expected JSON, got:', contentType, rawText.slice(0, 200));
+    throw new Error('Máy chủ trả về dữ liệu không phải JSON cho thống kê quản trị.');
+  }
+  const data = (await res.json()) as { overview?: AdminOverview } & Partial<AdminOverview>;
+  return data.overview ?? (data as AdminOverview);
 }
 
 export async function listAdminUsersApi(): Promise<AdminUserStats[]> {
@@ -267,6 +285,18 @@ export async function listAdminUsersApi(): Promise<AdminUserStats[]> {
   if (!res.ok) throw new Error(await readApiError(res, 'Không thể tải tài khoản.'));
   const data = (await res.json()) as { users: AdminUserStats[] };
   return data.users;
+}
+
+export async function setUserStatusApi(
+  userId: string,
+  status: 'active' | 'banned'
+): Promise<void> {
+  const res = await fetch(`/api/admin/users/${encodeURIComponent(userId)}/status`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status }),
+  });
+  if (!res.ok) throw new Error(await readApiError(res, 'Không thể cập nhật trạng thái tài khoản.'));
 }
 
 export async function listAdminQuizStatsApi(): Promise<AdminQuizStats[]> {
@@ -299,11 +329,22 @@ export async function deleteQuizApi(id: string): Promise<void> {
   if (!res.ok) throw new Error(await readApiError(res, 'Không thể xóa đề thi.'));
 }
 
-export async function listAdminGuestsApi(): Promise<AdminGuestStats[]> {
-  const res = await fetch('/api/admin/guests');
+export async function listAdminGuestsApi(
+  params: { limit?: number; offset?: number } = {}
+): Promise<AdminGuestPageResponse> {
+  const query = new URLSearchParams();
+  if (params.limit !== undefined) query.set('limit', String(params.limit));
+  if (params.offset !== undefined) query.set('offset', String(params.offset));
+  const qs = query.toString();
+  const res = await fetch(`/api/admin/guests${qs ? `?${qs}` : ''}`);
   if (!res.ok) throw new Error(await readApiError(res, 'Không thể tải danh sách khách.'));
-  const data = (await res.json()) as { guests: AdminGuestStats[] };
-  return data.guests;
+  const data = (await res.json()) as AdminGuestPageResponse;
+  return {
+    guests: Array.isArray(data.guests) ? data.guests : [],
+    total: Number(data.total || 0),
+    limit: Number(data.limit || params.limit || 20),
+    offset: Number(data.offset || params.offset || 0),
+  };
 }
 
 export async function setGuestBlockedApi(guestId: string, isBlocked: boolean): Promise<void> {

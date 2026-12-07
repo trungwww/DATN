@@ -79,6 +79,10 @@ import {
   listAdminDraftQuestions,
   approveDraftQuestion,
   deleteDraftQuestion,
+  setUserStatus,
+  StorageError,
+  classifyStorageError,
+  verifyStorageConnection,
 } from './server/storage';
 import {
   ActorRequest,
@@ -110,7 +114,15 @@ function getSessionToken(req: express.Request): string | null {
     ?.split(';')
     .map((part) => part.trim())
     .find((part) => part.startsWith('quizai_session='));
-  return cookie ? cookie.slice('quizai_session='.length) : null;
+  if (cookie) {
+    return decodeURIComponent(cookie.slice('quizai_session='.length));
+  }
+  const authHeader = req.get('authorization');
+  if (authHeader && authHeader.toLowerCase().startsWith('bearer ')) {
+    const bearer = authHeader.slice(7).trim();
+    return bearer || null;
+  }
+  return null;
 }
 
 async function getRequestUser(req: express.Request): Promise<AccountUser | null> {
@@ -120,18 +132,77 @@ async function getRequestUser(req: express.Request): Promise<AccountUser | null>
   return user ? applyAdminAllowlistRole(user) : null;
 }
 
-async function requireAdmin(req: express.Request, res: express.Response): Promise<boolean> {
+interface AdminRequest extends express.Request {
+  adminUser?: AccountUser;
+}
+
+function isSameOriginMutation(req: express.Request): boolean {
+  const method = req.method.toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return true;
+  const origin = req.get('origin');
+  if (!origin) return true;
   try {
+    const originHost = new URL(origin).host.toLowerCase();
+    const expectedHost = (req.get('x-forwarded-host') || req.get('host') || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    return Boolean(expectedHost && originHost === expectedHost);
+  } catch {
+    return false;
+  }
+}
+
+function sendAdminJsonError(
+  res: express.Response,
+  error: unknown,
+  logTag: string,
+  fallbackMessage: string
+): void {
+  const storageErr =
+    error instanceof StorageError
+      ? error
+      : classifyStorageError(error, fallbackMessage);
+  console.error(`[QuizAI][${logTag}] Error:`, error);
+  res.status(storageErr.statusCode).json({
+    error: storageErr.message || fallbackMessage,
+    code: storageErr.code,
+    ...(storageErr.detail ? { detail: storageErr.detail } : {}),
+  });
+}
+
+async function requireAdminMiddleware(
+  req: AdminRequest,
+  res: express.Response,
+  next: express.NextFunction
+): Promise<void> {
+  try {
+    if (!isSameOriginMutation(req)) {
+      res.status(403).json({
+        error: 'Yêu cầu không hợp lệ từ nguồn khác.',
+        code: 'CSRF_ORIGIN_MISMATCH',
+      });
+      return;
+    }
     const user = await getRequestUser(req);
-    if (user?.role === 'admin') return true;
-    res.status(user ? 403 : 401).json({
-      error: user ? 'Bạn không có quyền truy cập chức năng quản trị.' : 'Vui lòng đăng nhập.',
-    });
-    return false;
+    if (!user || user.role !== 'admin' || user.status === 'banned') {
+      res.status(403).json({
+        error: user
+          ? 'Bạn không có quyền truy cập chức năng quản trị.'
+          : 'Truy cập bị từ chối. Yêu cầu quyền quản trị viên.',
+        code: user ? 'ADMIN_FORBIDDEN' : 'ADMIN_AUTH_REQUIRED',
+      });
+      return;
+    }
+    req.adminUser = user;
+    next();
   } catch (error) {
-    console.error('[QuizAI][admin-auth] Error:', error);
-    res.status(500).json({ error: 'Không thể xác minh quyền quản trị.' });
-    return false;
+    sendAdminJsonError(
+      res,
+      error,
+      'admin-auth',
+      'Không thể xác minh quyền quản trị do lỗi hệ thống hoặc kết nối cơ sở dữ liệu.'
+    );
   }
 }
 
@@ -488,6 +559,13 @@ async function startServer() {
         res.status(401).json({ error: 'Email hoặc mật khẩu không chính xác.' });
         return;
       }
+      if (credentials.user.status === 'banned') {
+        res.status(403).json({
+          error: 'Tài khoản của bạn đã bị khóa bởi quản trị viên.',
+          code: 'ACCOUNT_BANNED',
+        });
+        return;
+      }
 
       const resolvedUser = applyAdminAllowlistRole(credentials.user);
       const token = createSessionToken();
@@ -728,30 +806,69 @@ async function startServer() {
     }
   });
 
-  app.get('/api/admin/overview', async (req, res) => {
-    if (!(await requireAdmin(req, res))) return;
+  app.use('/api/admin', requireAdminMiddleware);
+
+  app.get(['/api/admin/overview', '/api/admin/stats'], async (_req, res) => {
     try {
       res.set('Cache-Control', 'no-store');
-      res.json({ overview: await getAdminOverview() });
+      const storageStatus = await verifyStorageConnection();
+      const overview = await getAdminOverview();
+      res.json({
+        overview,
+        storageMode: storageStatus.mode,
+        ...overview,
+      });
     } catch (error) {
-      console.error('[QuizAI][admin-overview] Error:', error);
-      res.status(500).json({ error: 'Không thể tải thống kê tổng quan.' });
+      sendAdminJsonError(
+        res,
+        error,
+        'admin-stats',
+        'Không thể tải thống kê quản trị.'
+      );
     }
   });
 
-  app.get('/api/admin/users', async (req, res) => {
-    if (!(await requireAdmin(req, res))) return;
+  app.get('/api/admin/users', async (_req, res) => {
     try {
       res.set('Cache-Control', 'no-store');
       res.json({ users: await listAdminUsers() });
     } catch (error) {
-      console.error('[QuizAI][admin-users] Error:', error);
-      res.status(500).json({ error: 'Không thể tải danh sách tài khoản.' });
+      sendAdminJsonError(
+        res,
+        error,
+        'admin-users',
+        'Không thể tải danh sách tài khoản.'
+      );
     }
   });
 
-  app.get('/api/admin/quizzes-stats', async (req, res) => {
-    if (!(await requireAdmin(req, res))) return;
+  app.patch('/api/admin/users/:id/status', async (req: AdminRequest, res) => {
+    const body: unknown = req.body;
+    if (
+      !isObjectRecord(body) ||
+      (body.status !== 'active' && body.status !== 'banned')
+    ) {
+      res.status(400).json({ error: 'Trạng thái tài khoản không hợp lệ (active | banned).' });
+      return;
+    }
+    if (req.params.id === req.adminUser?.id && body.status === 'banned') {
+      res.status(400).json({ error: 'Không thể tự khóa tài khoản quản trị đang đăng nhập.' });
+      return;
+    }
+    try {
+      const updated = await setUserStatus(req.params.id, body.status);
+      if (!updated) {
+        res.status(404).json({ error: 'Không tìm thấy tài khoản người dùng.' });
+        return;
+      }
+      res.json({ ok: true, status: body.status });
+    } catch (error) {
+      console.error('[QuizAI][admin-user-status] Error:', error);
+      res.status(500).json({ error: 'Không thể cập nhật trạng thái tài khoản.' });
+    }
+  });
+
+  app.get('/api/admin/quizzes-stats', async (_req, res) => {
     try {
       res.set('Cache-Control', 'no-store');
       res.json({ quizzes: await listAdminQuizStats() });
@@ -761,8 +878,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/admin/attempts', async (req, res) => {
-    if (!(await requireAdmin(req, res))) return;
+  app.get('/api/admin/attempts', async (_req, res) => {
     try {
       res.set('Cache-Control', 'no-store');
       res.json({ attempts: await listAdminAttempts() });
@@ -773,7 +889,6 @@ async function startServer() {
   });
 
   app.patch('/api/admin/quizzes/:id/visibility', async (req, res) => {
-    if (!(await requireAdmin(req, res))) return;
     const body: unknown = req.body;
     if (!isObjectRecord(body) || typeof body.isPublic !== 'boolean') {
       res.status(400).json({ error: 'Trạng thái hiển thị không hợp lệ.' });
@@ -792,7 +907,6 @@ async function startServer() {
   });
 
   app.delete('/api/admin/quizzes/:id', async (req, res) => {
-    if (!(await requireAdmin(req, res))) return;
     try {
       if (!(await deleteQuiz(req.params.id))) {
         res.status(404).json({ error: 'Không tìm thấy đề thi.' });
@@ -806,10 +920,12 @@ async function startServer() {
   });
 
   app.get('/api/admin/guests', async (req, res) => {
-    if (!(await requireAdmin(req, res))) return;
+    const limit = Number(req.query.limit) || 20;
+    const offset = Number(req.query.offset) || 0;
     try {
       res.set('Cache-Control', 'no-store');
-      res.json({ guests: await listAdminGuests() });
+      const result = await listAdminGuests({ limit, offset });
+      res.json(result);
     } catch (error) {
       console.error('[QuizAI][admin-guests] Error:', error);
       res.status(500).json({ error: 'Không thể tải danh sách khách vãng lai.' });
@@ -817,7 +933,6 @@ async function startServer() {
   });
 
   app.patch('/api/admin/guests/:guestId/block', async (req, res) => {
-    if (!(await requireAdmin(req, res))) return;
     const body: unknown = req.body;
     if (!isObjectRecord(body) || typeof body.isBlocked !== 'boolean') {
       res.status(400).json({ error: 'Trạng thái chặn không hợp lệ.' });
@@ -837,7 +952,6 @@ async function startServer() {
   });
 
   app.get('/api/admin/draft-questions', async (req, res) => {
-    if (!(await requireAdmin(req, res))) return;
     const statusParam = req.query.status;
     const statusFilter =
       statusParam === 'draft' || statusParam === 'approved' ? statusParam : 'all';
@@ -851,7 +965,6 @@ async function startServer() {
   });
 
   app.post('/api/admin/draft-questions/:id/approve', async (req, res) => {
-    if (!(await requireAdmin(req, res))) return;
     try {
       const ok = await approveDraftQuestion(req.params.id);
       if (!ok) {
@@ -866,7 +979,6 @@ async function startServer() {
   });
 
   app.delete('/api/admin/draft-questions/:id', async (req, res) => {
-    if (!(await requireAdmin(req, res))) return;
     try {
       const ok = await deleteDraftQuestion(req.params.id);
       if (!ok) {
@@ -1635,6 +1747,34 @@ async function startServer() {
       code: 'API_NOT_FOUND',
     });
   });
+
+  // Ensure unexpected API errors (e.g., invalid JSON body or unhandled throws) always return JSON
+  app.use(
+    '/api',
+    (
+      err: unknown,
+      _req: express.Request,
+      res: express.Response,
+      _next: express.NextFunction
+    ) => {
+      console.error('[QuizAI][api-error-middleware]', err);
+      const statusCode =
+        typeof err === 'object' &&
+        err !== null &&
+        'status' in err &&
+        typeof (err as Record<string, unknown>).status === 'number'
+          ? ((err as Record<string, unknown>).status as number)
+          : 500;
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Lỗi máy chủ nội bộ khi xử lý API.';
+      res.status(statusCode).json({
+        error: message,
+        code: statusCode === 400 ? 'INVALID_REQUEST_PAYLOAD' : 'INTERNAL_API_ERROR',
+      });
+    }
+  );
 
   // ==========================================
   // VITE & STATIC SERVING

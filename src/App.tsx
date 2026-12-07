@@ -688,7 +688,7 @@ export default function App() {
         )}
 
         {currentScreen === 'admin-dashboard' && currentUser?.role === 'admin' && (
-          <AdminDashboard />
+          <AdminDashboard currentAdminId={currentUser.id} />
         )}
 
         {currentScreen === 'upload' && (

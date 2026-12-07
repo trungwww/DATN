@@ -12,6 +12,7 @@ import {
   AdminAttemptStats,
   AdminDraftQuestion,
   AdminGuestDailyPoint,
+  AdminGuestPageResponse,
   AdminGuestStats,
   AdminOverview,
   AdminQuizAttempt,
@@ -59,6 +60,7 @@ interface AccountRow extends RowDataPacket {
   display_name: string;
   password_hash: string;
   role: 'user' | 'admin';
+  status?: 'active' | 'banned';
   created_at?: string;
   last_login_at?: Date | null;
 }
@@ -122,6 +124,7 @@ interface AdminUserAttemptRow extends RowDataPacket {
 interface MemoryUserRecord {
   user: AccountUser;
   passwordHash: string;
+  status: 'active' | 'banned';
   createdAt: string;
   lastLoginAt: string | null;
 }
@@ -226,11 +229,91 @@ function isMemoryMode(): boolean {
   return memoryMode;
 }
 
+export class StorageError extends Error {
+  statusCode: number;
+  code: string;
+  detail?: string;
+
+  constructor(message: string, statusCode = 500, code = 'STORAGE_ERROR', detail?: string) {
+    super(message);
+    this.name = 'StorageError';
+    this.statusCode = statusCode;
+    this.code = code;
+    this.detail = detail;
+  }
+}
+
+export function classifyStorageError(error: unknown, fallbackMessage: string): StorageError {
+  if (error instanceof StorageError) return error;
+  const errObj =
+    typeof error === 'object' && error !== null ? (error as Record<string, unknown>) : {};
+  const mysqlCode = typeof errObj.code === 'string' ? errObj.code : '';
+  const rawMessage = error instanceof Error ? error.message : String(error || '');
+
+  if (
+    mysqlCode === 'ECONNREFUSED' ||
+    mysqlCode === 'ETIMEDOUT' ||
+    mysqlCode === 'ENOTFOUND' ||
+    mysqlCode === 'PROTOCOL_CONNECTION_LOST' ||
+    mysqlCode === 'PROTOCOL_ENQUEUE_AFTER_FATAL_ERROR' ||
+    mysqlCode === 'ECONNRESET'
+  ) {
+    return new StorageError(
+      'Không thể kết nối tới cơ sở dữ liệu MySQL. Vui lòng kiểm tra trạng thái dịch vụ MySQL.',
+      503,
+      `MYSQL_${mysqlCode}`,
+      mysqlCode
+    );
+  }
+
+  if (mysqlCode === 'ER_ACCESS_DENIED_ERROR' || mysqlCode === 'ER_BAD_DB_ERROR') {
+    return new StorageError(
+      'Cấu hình xác thực hoặc tên cơ sở dữ liệu MySQL không hợp lệ.',
+      503,
+      `MYSQL_${mysqlCode}`,
+      mysqlCode
+    );
+  }
+
+  if (mysqlCode === 'ER_NO_SUCH_TABLE' || mysqlCode === 'ER_BAD_FIELD_ERROR') {
+    return new StorageError(
+      'Cấu trúc bảng dữ liệu MySQL chưa đầy đủ hoặc cần cập nhật schema.',
+      500,
+      `MYSQL_${mysqlCode}`,
+      mysqlCode
+    );
+  }
+
+  return new StorageError(fallbackMessage, 500, mysqlCode || 'STORAGE_QUERY_ERROR', rawMessage);
+}
+
 function getPool(): Pool {
   if (!pool) {
-    throw new Error('QuizAI MySQL storage has not been initialized.');
+    throw new StorageError(
+      'Kết nối cơ sở dữ liệu MySQL chưa được khởi tạo.',
+      503,
+      'MYSQL_NOT_INITIALIZED'
+    );
   }
   return pool;
+}
+
+export async function verifyStorageConnection(): Promise<{
+  mode: 'memory' | 'mysql';
+  connected: boolean;
+}> {
+  if (isMemoryMode()) {
+    return { mode: 'memory', connected: true };
+  }
+  try {
+    await getPool().query('SELECT 1 AS ok');
+    return { mode: 'mysql', connected: true };
+  } catch (error) {
+    throw classifyStorageError(
+      error,
+      'Mất kết nối tới cơ sở dữ liệu MySQL.'
+    );
+  }
 }
 
 function quoteDatabaseName(name: string): string {
@@ -394,6 +477,7 @@ async function ensureFeatureColumns(
 ): Promise<void> {
   const columns = [
     { table: 'quizai_users', name: 'role', definition: "ENUM('user', 'admin') NOT NULL DEFAULT 'user'" },
+    { table: 'quizai_users', name: 'status', definition: "ENUM('active', 'banned') NOT NULL DEFAULT 'active'" },
     { table: 'quizai_users', name: 'last_login_at', definition: 'DATETIME NULL' },
     { table: 'quizai_quizzes', name: 'guest_id', definition: 'VARCHAR(64) NULL AFTER user_id' },
     { table: 'quizai_quizzes', name: 'subject', definition: "VARCHAR(100) NOT NULL DEFAULT 'Khác'" },
@@ -548,6 +632,7 @@ export async function createAccountWithSession(
   tokenHash: string,
   expiresAt: Date
 ): Promise<void> {
+  const status = user.status === 'banned' ? 'banned' : 'active';
   if (isMemoryMode()) {
     if (memStore.userIdByEmail.has(user.email)) {
       const dupErr = Object.assign(new Error('Duplicate email'), { code: 'ER_DUP_ENTRY' });
@@ -555,8 +640,9 @@ export async function createAccountWithSession(
     }
     const now = new Date().toISOString();
     memStore.usersById.set(user.id, {
-      user: { ...user },
+      user: { ...user, status },
       passwordHash,
+      status,
       createdAt: now,
       lastLoginAt: now,
     });
@@ -567,9 +653,9 @@ export async function createAccountWithSession(
 
   await withTransaction(async (connection) => {
     await connection.execute(
-      `INSERT INTO quizai_users (id, email, display_name, password_hash, created_at, last_login_at)
-       VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP())`,
-      [user.id, user.email, user.displayName, passwordHash, new Date().toISOString()]
+      `INSERT INTO quizai_users (id, email, display_name, password_hash, created_at, role, status, last_login_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())`,
+      [user.id, user.email, user.displayName, passwordHash, new Date().toISOString(), user.role, status]
     );
     await connection.execute(
       'INSERT INTO quizai_sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)',
@@ -587,11 +673,14 @@ export async function getAccountCredentials(email: string): Promise<{
     if (!userId) return null;
     const record = memStore.usersById.get(userId);
     if (!record) return null;
-    return { user: { ...record.user }, passwordHash: record.passwordHash };
+    return {
+      user: { ...record.user, status: record.status },
+      passwordHash: record.passwordHash,
+    };
   }
 
   const [rows] = await getPool().execute<AccountRow[]>(
-    'SELECT id, email, display_name, password_hash, role FROM quizai_users WHERE email = ?',
+    'SELECT id, email, display_name, password_hash, role, status FROM quizai_users WHERE email = ?',
     [email]
   );
   if (!rows.length) return null;
@@ -602,6 +691,7 @@ export async function getAccountCredentials(email: string): Promise<{
       email: rows[0].email,
       displayName: rows[0].display_name,
       role: rows[0].role,
+      status: rows[0].status === 'banned' ? 'banned' : 'active',
     },
     passwordHash: rows[0].password_hash,
   };
@@ -646,14 +736,15 @@ export async function getAccountForSession(tokenHash: string): Promise<AccountUs
     const session = memStore.sessions.get(tokenHash);
     if (!session || session.expiresAtMs <= Date.now()) return null;
     const record = memStore.usersById.get(session.userId);
-    return record ? { ...record.user } : null;
+    if (!record || record.status === 'banned') return null;
+    return { ...record.user, status: record.status };
   }
 
   const [rows] = await getPool().execute<AccountRow[]>(
-    `SELECT u.id, u.email, u.display_name, u.password_hash, u.role
+    `SELECT u.id, u.email, u.display_name, u.password_hash, u.role, u.status
      FROM quizai_sessions s
      JOIN quizai_users u ON u.id = s.user_id
-     WHERE s.token_hash = ? AND s.expires_at > UTC_TIMESTAMP()`,
+     WHERE s.token_hash = ? AND s.expires_at > UTC_TIMESTAMP() AND u.status = 'active'`,
     [tokenHash]
   );
   if (!rows.length) return null;
@@ -662,6 +753,7 @@ export async function getAccountForSession(tokenHash: string): Promise<AccountUs
     email: rows[0].email,
     displayName: rows[0].display_name,
     role: rows[0].role,
+    status: rows[0].status === 'banned' ? 'banned' : 'active',
   };
 }
 
@@ -968,7 +1060,11 @@ export async function getAdminOverview(): Promise<AdminOverview> {
       activeGuests: activeByDay.get(date) || 0,
     }));
 
+    const totalAttempts = memStore.attempts.size + guestAttempts;
     return {
+      totalUsers: memStore.usersById.size,
+      totalQuizzesCreatedToday: todayGenerations,
+      totalQuizzesCompleted: totalAttempts,
       uniqueVisitors: memStore.visitors.size,
       totalVisits,
       registeredUsers: memStore.usersById.size,
@@ -976,61 +1072,80 @@ export async function getAdminOverview(): Promise<AdminOverview> {
       todayGenerations,
       pendingDraftQuestions,
       totalQuizzes: memStore.quizzes.size,
-      totalAttempts: memStore.attempts.size + guestAttempts,
+      totalAttempts,
       guestDailyTraffic,
     };
   }
 
-  const [rows] = await getPool().query<RowDataPacket[]>(
-    `SELECT
-       (SELECT COUNT(*) FROM quizai_visitors) AS unique_visitors,
-       (SELECT COALESCE(SUM(visit_count), 0) FROM quizai_visitors) AS total_visits,
-       (SELECT COUNT(*) FROM quizai_users) AS registered_users,
-       (SELECT COUNT(*) FROM guest_sessions) AS total_guests,
-       (SELECT COUNT(*) FROM quizai_quizzes WHERE is_sample = FALSE AND LEFT(created_at, 10) = ?) AS today_quizzes,
-       (SELECT COALESCE(SUM(CASE WHEN daily_reset_date = ? THEN daily_generated_count ELSE 0 END), 0) FROM guest_sessions) AS today_guest_gens,
-       (SELECT COUNT(*) FROM quizai_draft_questions WHERE status = 'draft') AS pending_drafts,
-       (SELECT COUNT(*) FROM quizai_quizzes) AS total_quizzes,
-       (SELECT COUNT(*) FROM quizai_attempts) +
-       (SELECT COUNT(*) FROM quizai_exam_attempts WHERE user_id IS NULL) AS total_attempts`,
-    [today, today]
-  );
+  try {
+    await verifyStorageConnection();
 
-  const [dailyRows] = await getPool().query<RowDataPacket[]>(
-    `SELECT DATE_FORMAT(created_at, '%Y-%m-%d') AS day_key, COUNT(*) AS new_count
-     FROM guest_sessions
-     WHERE created_at >= DATE_SUB(UTC_DATE(), INTERVAL 13 DAY)
-     GROUP BY day_key`
-  );
-  const [activeRows] = await getPool().query<RowDataPacket[]>(
-    `SELECT DATE_FORMAT(last_active_at, '%Y-%m-%d') AS day_key, COUNT(*) AS active_count
-     FROM guest_sessions
-     WHERE last_active_at >= DATE_SUB(UTC_DATE(), INTERVAL 13 DAY)
-     GROUP BY day_key`
-  );
+    const [rows] = await getPool().query<RowDataPacket[]>(
+      `SELECT
+         (SELECT COUNT(*) FROM quizai_visitors) AS unique_visitors,
+         (SELECT COALESCE(SUM(visit_count), 0) FROM quizai_visitors) AS total_visits,
+         (SELECT COUNT(*) FROM quizai_users) AS registered_users,
+         (SELECT COUNT(*) FROM guest_sessions) AS total_guests,
+         (SELECT COUNT(*) FROM quizai_quizzes WHERE is_sample = FALSE AND LEFT(created_at, 10) = ?) AS today_quizzes,
+         (SELECT COALESCE(SUM(CASE WHEN daily_reset_date = ? THEN daily_generated_count ELSE 0 END), 0) FROM guest_sessions) AS today_guest_gens,
+         (SELECT COUNT(*) FROM quizai_draft_questions WHERE status = 'draft') AS pending_drafts,
+         (SELECT COUNT(*) FROM quizai_quizzes) AS total_quizzes,
+         (SELECT COUNT(*) FROM quizai_attempts) +
+         (SELECT COUNT(*) FROM quizai_exam_attempts WHERE user_id IS NULL) AS total_attempts`,
+      [today, today]
+    );
 
-  const newMap = new Map(dailyRows.map((r) => [String(r.day_key), Number(r.new_count)]));
-  const activeMap = new Map(activeRows.map((r) => [String(r.day_key), Number(r.active_count)]));
+    const [dailyRows] = await getPool().query<RowDataPacket[]>(
+      `SELECT DATE_FORMAT(created_at, '%Y-%m-%d') AS day_key, COUNT(*) AS new_count
+       FROM guest_sessions
+       WHERE created_at >= DATE_SUB(UTC_DATE(), INTERVAL 13 DAY)
+       GROUP BY day_key`
+    );
+    const [activeRows] = await getPool().query<RowDataPacket[]>(
+      `SELECT DATE_FORMAT(last_active_at, '%Y-%m-%d') AS day_key, COUNT(*) AS active_count
+       FROM guest_sessions
+       WHERE last_active_at >= DATE_SUB(UTC_DATE(), INTERVAL 13 DAY)
+       GROUP BY day_key`
+    );
 
-  const guestDailyTraffic: AdminGuestDailyPoint[] = dateKeys.map((date) => ({
-    date,
-    label: `${date.slice(8, 10)}/${date.slice(5, 7)}`,
-    newGuests: newMap.get(date) || 0,
-    activeGuests: activeMap.get(date) || 0,
-  }));
+    const newMap = new Map(dailyRows.map((r) => [String(r.day_key), Number(r.new_count)]));
+    const activeMap = new Map(activeRows.map((r) => [String(r.day_key), Number(r.active_count)]));
 
-  const row = rows[0];
-  return {
-    uniqueVisitors: Number(row.unique_visitors),
-    totalVisits: Number(row.total_visits),
-    registeredUsers: Number(row.registered_users),
-    totalGuests: Number(row.total_guests),
-    todayGenerations: Math.max(Number(row.today_quizzes || 0), Number(row.today_guest_gens || 0)),
-    pendingDraftQuestions: Number(row.pending_drafts || 0),
-    totalQuizzes: Number(row.total_quizzes),
-    totalAttempts: Number(row.total_attempts),
-    guestDailyTraffic,
-  };
+    const guestDailyTraffic: AdminGuestDailyPoint[] = dateKeys.map((date) => ({
+      date,
+      label: `${date.slice(8, 10)}/${date.slice(5, 7)}`,
+      newGuests: newMap.get(date) || 0,
+      activeGuests: activeMap.get(date) || 0,
+    }));
+
+    const row = (rows[0] || {}) as Record<string, unknown>;
+    const registeredUsers = Number(row.registered_users || 0);
+    const todayGenerations = Math.max(
+      Number(row.today_quizzes || 0),
+      Number(row.today_guest_gens || 0)
+    );
+    const totalAttempts = Number(row.total_attempts || 0);
+
+    return {
+      totalUsers: registeredUsers,
+      totalQuizzesCreatedToday: todayGenerations,
+      totalQuizzesCompleted: totalAttempts,
+      uniqueVisitors: Number(row.unique_visitors || 0),
+      totalVisits: Number(row.total_visits || 0),
+      registeredUsers,
+      totalGuests: Number(row.total_guests || 0),
+      todayGenerations,
+      pendingDraftQuestions: Number(row.pending_drafts || 0),
+      totalQuizzes: Number(row.total_quizzes || 0),
+      totalAttempts,
+      guestDailyTraffic,
+    };
+  } catch (error) {
+    throw classifyStorageError(
+      error,
+      'Không thể truy vấn thống kê quản trị từ MySQL.'
+    );
+  }
 }
 
 export async function listAdminUsers(): Promise<AdminUserStats[]> {
@@ -1054,6 +1169,7 @@ export async function listAdminUsers(): Promise<AdminUserStats[]> {
           email: u.user.email,
           displayName: u.user.displayName,
           role: u.user.role,
+          status: u.status,
           createdAt: u.createdAt,
           lastLoginAt: u.lastLoginAt,
           createdQuizCount,
@@ -1064,7 +1180,7 @@ export async function listAdminUsers(): Promise<AdminUserStats[]> {
   }
 
   const [rows] = await getPool().query<RowDataPacket[]>(
-    `SELECT u.id, u.email, u.display_name, u.role, u.created_at, u.last_login_at,
+    `SELECT u.id, u.email, u.display_name, u.role, u.status, u.created_at, u.last_login_at,
        (SELECT COUNT(*) FROM quizai_quizzes q WHERE q.user_id = u.id) AS created_quiz_count,
        (SELECT COUNT(*) FROM quizai_attempts a WHERE a.user_id = u.id) AS attempt_count,
        (SELECT AVG(CAST(JSON_UNQUOTE(JSON_EXTRACT(a.attempt_payload, '$.score')) AS DECIMAL(8,3)))
@@ -1077,6 +1193,7 @@ export async function listAdminUsers(): Promise<AdminUserStats[]> {
     email: String(row.email),
     displayName: String(row.display_name),
     role: row.role === 'admin' ? 'admin' : 'user',
+    status: row.status === 'banned' ? 'banned' : 'active',
     createdAt: String(row.created_at),
     lastLoginAt: row.last_login_at
       ? row.last_login_at instanceof Date
@@ -1087,6 +1204,38 @@ export async function listAdminUsers(): Promise<AdminUserStats[]> {
     attemptCount: Number(row.attempt_count),
     averageScore: row.average_score === null ? null : Number(row.average_score),
   }));
+}
+
+export async function setUserStatus(
+  userId: string,
+  status: 'active' | 'banned'
+): Promise<boolean> {
+  if (isMemoryMode()) {
+    const record = memStore.usersById.get(userId);
+    if (!record) return false;
+    record.status = status;
+    record.user = { ...record.user, status };
+    if (status === 'banned') {
+      for (const [tokenHash, session] of memStore.sessions) {
+        if (session.userId === userId) {
+          memStore.sessions.delete(tokenHash);
+        }
+      }
+    }
+    return true;
+  }
+
+  return withTransaction(async (connection) => {
+    const [result] = await connection.execute<ResultSetHeader>(
+      'UPDATE quizai_users SET status = ? WHERE id = ?',
+      [status, userId]
+    );
+    if (result.affectedRows === 0) return false;
+    if (status === 'banned') {
+      await connection.execute('DELETE FROM quizai_sessions WHERE user_id = ?', [userId]);
+    }
+    return true;
+  });
 }
 
 function formatAdminAttempt(row: AdminAttemptRow): AdminQuizAttempt {
@@ -2387,23 +2536,41 @@ export async function saveDraftQuestionsFromQuiz(params: {
   });
 }
 
-export async function listAdminGuests(): Promise<AdminGuestStats[]> {
+export async function listAdminGuests(options?: {
+  limit?: number;
+  offset?: number;
+}): Promise<AdminGuestPageResponse> {
   const today = getTodayDateKey();
+  const limit = Math.min(100, Math.max(1, Math.floor(Number(options?.limit) || 20)));
+  const offset = Math.max(0, Math.floor(Number(options?.offset) || 0));
 
   if (isMemoryMode()) {
-    return [...memStore.guestSessions.values()]
-      .sort((a, b) => Date.parse(b.lastActiveAt) - Date.parse(a.lastActiveAt))
-      .map((g) => ({
-        guestId: g.guestId,
-        createdAt: g.createdAt,
-        lastActiveAt: g.lastActiveAt,
-        generatedCount: g.generatedCount,
-        dailyGeneratedCount: g.dailyResetDate === today ? g.dailyGeneratedCount : 0,
-        isBlocked: g.isBlocked,
-        mergedUserId: g.mergedUserId,
-        userAgent: g.userAgent,
-      }));
+    const allSorted = [...memStore.guestSessions.values()].sort(
+      (a, b) => Date.parse(b.lastActiveAt) - Date.parse(a.lastActiveAt)
+    );
+    const total = allSorted.length;
+    const guests: AdminGuestStats[] = allSorted.slice(offset, offset + limit).map((g) => ({
+      guestId: g.guestId,
+      createdAt: g.createdAt,
+      lastActiveAt: g.lastActiveAt,
+      generatedCount: g.generatedCount,
+      dailyGeneratedCount: g.dailyResetDate === today ? g.dailyGeneratedCount : 0,
+      isBlocked: g.isBlocked,
+      mergedUserId: g.mergedUserId,
+      userAgent: g.userAgent,
+      guest_id: g.guestId,
+      created_at: g.createdAt,
+      last_active: g.lastActiveAt,
+      quizzes_created: g.generatedCount,
+      is_blocked: g.isBlocked,
+    }));
+    return { guests, total, limit, offset };
   }
+
+  const [countRows] = await getPool().query<RowDataPacket[]>(
+    'SELECT COUNT(*) AS total FROM guest_sessions'
+  );
+  const total = Number(countRows[0]?.total || 0);
 
   const [rows] = await getPool().query<RowDataPacket[]>(
     `SELECT guest_id, created_at, last_active_at, generated_count,
@@ -2411,24 +2578,38 @@ export async function listAdminGuests(): Promise<AdminGuestStats[]> {
             is_blocked, merged_user_id, user_agent
      FROM guest_sessions
      ORDER BY last_active_at DESC
-     LIMIT 300`,
-    [today]
+     LIMIT ? OFFSET ?`,
+    [today, limit, offset]
   );
 
-  return rows.map((row) => ({
-    guestId: String(row.guest_id),
-    createdAt:
-      row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
-    lastActiveAt:
+  const guests: AdminGuestStats[] = rows.map((row) => {
+    const guestId = String(row.guest_id);
+    const createdAt =
+      row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at);
+    const lastActiveAt =
       row.last_active_at instanceof Date
         ? row.last_active_at.toISOString()
-        : String(row.last_active_at),
-    generatedCount: Number(row.generated_count || 0),
-    dailyGeneratedCount: Number(row.today_count || 0),
-    isBlocked: Boolean(row.is_blocked),
-    mergedUserId: row.merged_user_id ? String(row.merged_user_id) : null,
-    userAgent: String(row.user_agent || ''),
-  }));
+        : String(row.last_active_at);
+    const generatedCount = Number(row.generated_count || 0);
+    const isBlocked = Boolean(row.is_blocked);
+    return {
+      guestId,
+      createdAt,
+      lastActiveAt,
+      generatedCount,
+      dailyGeneratedCount: Number(row.today_count || 0),
+      isBlocked,
+      mergedUserId: row.merged_user_id ? String(row.merged_user_id) : null,
+      userAgent: String(row.user_agent || ''),
+      guest_id: guestId,
+      created_at: createdAt,
+      last_active: lastActiveAt,
+      quizzes_created: generatedCount,
+      is_blocked: isBlocked,
+    };
+  });
+
+  return { guests, total, limit, offset };
 }
 
 export async function setGuestBlocked(guestId: string, isBlocked: boolean): Promise<boolean> {

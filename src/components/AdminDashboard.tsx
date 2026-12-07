@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   AdminAttemptStats,
   AdminDraftQuestion,
+  AdminGuestPageResponse,
   AdminGuestStats,
   AdminOverview,
   AdminQuizStats,
@@ -19,31 +20,43 @@ import {
   listAdminUsersApi,
   setGuestBlockedApi,
   setQuizVisibilityApi,
+  setUserStatusApi,
 } from '../services/api';
 import {
-  getDifficultyBadgeClasses,
-  getDifficultyLabel,
   getSubjectAccentClass,
   getSubjectBadgeClasses,
 } from '../utils/subjectColors';
-import { AdminGuestChart } from './AdminGuestChart';
-import { MathText } from './MathText';
+import { AdminOverviewPanel } from './AdminOverviewPanel';
+import { AdminGuestList } from './AdminGuestList';
+import { AdminQuestionList } from './AdminQuestionList';
+import { AdminUserList } from './AdminUserList';
 
 type AdminTab = 'overview' | 'guests' | 'drafts' | 'users' | 'quizzes' | 'attempts';
 
+const GUEST_PAGE_SIZE = 20;
+
 const TABS: { id: AdminTab; label: string }[] = [
   { id: 'overview', label: 'Tổng quan' },
-  { id: 'guests', label: 'Quản lý Guest' },
+  { id: 'guests', label: 'Quản lý Khách' },
   { id: 'drafts', label: 'Duyệt câu hỏi' },
-  { id: 'users', label: 'Quản lý tài khoản' },
+  { id: 'users', label: 'Quản lý Người dùng' },
   { id: 'quizzes', label: 'Đề thi & lượt làm' },
   { id: 'attempts', label: 'Lịch sử làm bài' },
 ];
 
-export const AdminDashboard: React.FC = () => {
+interface AdminDashboardProps {
+  currentAdminId?: string;
+}
+
+export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentAdminId }) => {
   const [tab, setTab] = useState<AdminTab>('overview');
   const [overview, setOverview] = useState<AdminOverview | null>(null);
-  const [guests, setGuests] = useState<AdminGuestStats[]>([]);
+  const [guestPage, setGuestPage] = useState<AdminGuestPageResponse>({
+    guests: [],
+    total: 0,
+    limit: GUEST_PAGE_SIZE,
+    offset: 0,
+  });
   const [draftQuestions, setDraftQuestions] = useState<AdminDraftQuestion[]>([]);
   const [draftFilter, setDraftFilter] = useState<'draft' | 'approved' | 'all'>('draft');
   const [users, setUsers] = useState<AdminUserStats[]>([]);
@@ -52,23 +65,24 @@ export const AdminDashboard: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isGuestPageLoading, setIsGuestPageLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const loadDashboard = useCallback(async () => {
+  const loadDashboard = useCallback(async (guestOffset = 0) => {
     setIsLoading(true);
     setError(null);
     try {
       const [overviewData, guestData, draftData, userData, quizData, attemptData] =
         await Promise.all([
           getAdminOverviewApi(),
-          listAdminGuestsApi(),
+          listAdminGuestsApi({ limit: GUEST_PAGE_SIZE, offset: guestOffset }),
           listAdminDraftQuestionsApi('all'),
           listAdminUsersApi(),
           listAdminQuizStatsApi(),
           listAdminAttemptsApi(),
         ]);
       setOverview(overviewData);
-      setGuests(guestData);
+      setGuestPage(guestData);
       setDraftQuestions(draftData);
       setUsers(userData);
       setQuizzes(quizData);
@@ -81,48 +95,49 @@ export const AdminDashboard: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    void loadDashboard();
+    void loadDashboard(0);
   }, [loadDashboard]);
 
-  const updateVisibility = async (quiz: AdminQuizStats) => {
+  const handleGuestPageChange = async (nextOffset: number) => {
+    setIsGuestPageLoading(true);
+    setError(null);
     try {
-      setError(null);
-      setBusyId(quiz.id);
-      await setQuizVisibilityApi(quiz.id, !quiz.isPublic);
-      await loadDashboard();
+      const page = await listAdminGuestsApi({
+        limit: GUEST_PAGE_SIZE,
+        offset: nextOffset,
+      });
+      setGuestPage(page);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Không thể cập nhật trạng thái đề.');
+      setError(cause instanceof Error ? cause.message : 'Không thể tải danh sách khách.');
     } finally {
-      setBusyId(null);
-    }
-  };
-
-  const removeQuiz = async (quiz: AdminQuizStats) => {
-    try {
-      setError(null);
-      setBusyId(quiz.id);
-      await deleteQuizApi(quiz.id);
-      setActionMessage(`Đã xóa đề "${quiz.title}".`);
-      await loadDashboard();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Không thể xóa đề thi.');
-    } finally {
-      setBusyId(null);
+      setIsGuestPageLoading(false);
     }
   };
 
   const toggleGuestBlock = async (guest: AdminGuestStats) => {
+    const nextBlocked = !guest.isBlocked;
+    const prevPage = guestPage;
+
+    setError(null);
+    setBusyId(guest.guestId);
+    setGuestPage((prev) => ({
+      ...prev,
+      guests: prev.guests.map((g) =>
+        g.guestId === guest.guestId
+          ? { ...g, isBlocked: nextBlocked, is_blocked: nextBlocked }
+          : g
+      ),
+    }));
+
     try {
-      setError(null);
-      setBusyId(guest.guestId);
-      await setGuestBlockedApi(guest.guestId, !guest.isBlocked);
+      await setGuestBlockedApi(guest.guestId, nextBlocked);
       setActionMessage(
-        !guest.isBlocked
+        nextBlocked
           ? `Đã chặn phiên Guest #${guest.guestId.slice(0, 8)}.`
           : `Đã bỏ chặn phiên Guest #${guest.guestId.slice(0, 8)}.`
       );
-      await loadDashboard();
     } catch (cause) {
+      setGuestPage(prevPage);
       setError(cause instanceof Error ? cause.message : 'Không thể cập nhật trạng thái Guest.');
     } finally {
       setBusyId(null);
@@ -130,13 +145,32 @@ export const AdminDashboard: React.FC = () => {
   };
 
   const handleApproveDraft = async (item: AdminDraftQuestion) => {
+    const prevDrafts = draftQuestions;
+    const prevOverview = overview;
+    const nowIso = new Date().toISOString();
+
+    // Optimistic UI update so Admin sees the status change immediately without reloading
+    setError(null);
+    setBusyId(item.id);
+    setDraftQuestions((prev) =>
+      prev.map((q) =>
+        q.id === item.id ? { ...q, status: 'approved', approvedAt: nowIso } : q
+      )
+    );
+    if (item.status === 'draft') {
+      setOverview((prev) =>
+        prev
+          ? { ...prev, pendingDraftQuestions: Math.max(0, prev.pendingDraftQuestions - 1) }
+          : prev
+      );
+    }
+
     try {
-      setError(null);
-      setBusyId(item.id);
       await approveDraftQuestionApi(item.id);
-      setActionMessage('Đã duyệt câu hỏi và đưa vào kho công khai.');
-      await loadDashboard();
+      setActionMessage('Đã duyệt câu hỏi (Published) và đưa vào kho công khai.');
     } catch (cause) {
+      setDraftQuestions(prevDrafts);
+      setOverview(prevOverview);
       setError(cause instanceof Error ? cause.message : 'Không thể duyệt câu hỏi.');
     } finally {
       setBusyId(null);
@@ -144,22 +178,92 @@ export const AdminDashboard: React.FC = () => {
   };
 
   const handleDeleteDraft = async (item: AdminDraftQuestion) => {
+    const prevDrafts = draftQuestions;
+    const prevOverview = overview;
+
+    // Optimistic UI removal with rollback on failure
+    setError(null);
+    setBusyId(item.id);
+    setDraftQuestions((prev) => prev.filter((q) => q.id !== item.id));
+    if (item.status === 'draft') {
+      setOverview((prev) =>
+        prev
+          ? { ...prev, pendingDraftQuestions: Math.max(0, prev.pendingDraftQuestions - 1) }
+          : prev
+      );
+    }
+
     try {
-      setError(null);
-      setBusyId(item.id);
       await deleteDraftQuestionApi(item.id);
-      setActionMessage('Đã xóa câu hỏi khỏi hàng chờ.');
-      await loadDashboard();
+      setActionMessage('Đã xóa câu hỏi khỏi cơ sở dữ liệu.');
     } catch (cause) {
+      setDraftQuestions(prevDrafts);
+      setOverview(prevOverview);
       setError(cause instanceof Error ? cause.message : 'Không thể xóa câu hỏi.');
     } finally {
       setBusyId(null);
     }
   };
 
-  const filteredDrafts = draftQuestions.filter(
-    (q) => draftFilter === 'all' || q.status === draftFilter
-  );
+  const handleToggleUserStatus = async (user: AdminUserStats) => {
+    const nextStatus = user.status === 'banned' ? 'active' : 'banned';
+    const prevUsers = users;
+
+    setError(null);
+    setBusyId(user.id);
+    setUsers((prev) =>
+      prev.map((u) => (u.id === user.id ? { ...u, status: nextStatus } : u))
+    );
+
+    try {
+      await setUserStatusApi(user.id, nextStatus);
+      setActionMessage(
+        nextStatus === 'banned'
+          ? `Đã khóa tài khoản "${user.displayName}".`
+          : `Đã mở khóa tài khoản "${user.displayName}".`
+      );
+    } catch (cause) {
+      setUsers(prevUsers);
+      setError(cause instanceof Error ? cause.message : 'Không thể cập nhật trạng thái tài khoản.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const updateVisibility = async (quiz: AdminQuizStats) => {
+    const prevQuizzes = quizzes;
+    const nextPublic = !quiz.isPublic;
+    setError(null);
+    setBusyId(quiz.id);
+    setQuizzes((prev) =>
+      prev.map((q) => (q.id === quiz.id ? { ...q, isPublic: nextPublic } : q))
+    );
+    try {
+      await setQuizVisibilityApi(quiz.id, nextPublic);
+    } catch (cause) {
+      setQuizzes(prevQuizzes);
+      setError(cause instanceof Error ? cause.message : 'Không thể cập nhật trạng thái đề.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const removeQuiz = async (quiz: AdminQuizStats) => {
+    const prevQuizzes = quizzes;
+    setError(null);
+    setBusyId(quiz.id);
+    setQuizzes((prev) => prev.filter((q) => q.id !== quiz.id));
+    try {
+      await deleteQuizApi(quiz.id);
+      setActionMessage(`Đã xóa đề "${quiz.title}".`);
+    } catch (cause) {
+      setQuizzes(prevQuizzes);
+      setError(cause instanceof Error ? cause.message : 'Không thể xóa đề thi.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const pendingDraftCount = draftQuestions.filter((q) => q.status === 'draft').length;
 
   return (
@@ -173,11 +277,11 @@ export const AdminDashboard: React.FC = () => {
         </div>
         <button
           type="button"
-          onClick={() => void loadDashboard()}
+          onClick={() => void loadDashboard(guestPage.offset)}
           disabled={isLoading}
           className="rounded-xl border border-indigo-200 bg-white px-4 py-2.5 text-sm font-bold text-indigo-700 shadow-sm hover:bg-indigo-50 disabled:opacity-50 cursor-pointer"
         >
-          Làm mới dữ liệu
+          {isLoading ? 'Đang tải...' : 'Làm mới dữ liệu'}
         </button>
       </header>
 
@@ -213,7 +317,7 @@ export const AdminDashboard: React.FC = () => {
           <button
             type="button"
             onClick={() => setActionMessage(null)}
-            className="text-xs font-bold underline"
+            className="text-xs font-bold underline cursor-pointer"
           >
             Đóng
           </button>
@@ -221,276 +325,63 @@ export const AdminDashboard: React.FC = () => {
       )}
 
       {error && (
-        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
-          {error}
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"
+        >
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => void loadDashboard(guestPage.offset)}
+            className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700 cursor-pointer"
+          >
+            Thử lại
+          </button>
         </div>
       )}
 
       {isLoading ? (
-        <p className="py-12 text-center text-sm font-medium text-slate-500">
-          Đang tải dữ liệu quản trị...
-        </p>
+        <div className="rounded-2xl border border-slate-200 bg-white py-16 text-center shadow-sm">
+          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-indigo-200 border-t-indigo-600" />
+          <p className="mt-3 text-sm font-semibold text-slate-600">
+            Đang tải dữ liệu quản trị...
+          </p>
+        </div>
       ) : (
         <>
-          {tab === 'overview' && overview && (
-            <div className="space-y-6">
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-                {[
-                  ['Tổng User', overview.registeredUsers, 'text-indigo-700'],
-                  ['Tổng Guest', overview.totalGuests, 'text-emerald-700'],
-                  ['Tạo đề hôm nay', overview.todayGenerations, 'text-violet-700'],
-                  ['Draft chờ duyệt', overview.pendingDraftQuestions, 'text-amber-700'],
-                  ['Tổng đề thi', overview.totalQuizzes, 'text-slate-900'],
-                  ['Lượt làm bài', overview.totalAttempts, 'text-slate-900'],
-                ].map(([label, value, colorClass]) => (
-                  <article
-                    key={String(label)}
-                    className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-                  >
-                    <p className="text-xs font-semibold text-slate-500">{label}</p>
-                    <p className={`mt-2 text-3xl font-extrabold ${colorClass}`}>
-                      {Number(value).toLocaleString('vi-VN')}
-                    </p>
-                  </article>
-                ))}
-              </div>
-
-              <AdminGuestChart data={overview.guestDailyTraffic} />
-            </div>
-          )}
+          {tab === 'overview' && overview && <AdminOverviewPanel overview={overview} />}
 
           {tab === 'guests' && (
-            <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
-              <table className="w-full min-w-[920px] text-left text-sm">
-                <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-                  <tr>
-                    <th className="px-4 py-3">Guest ID</th>
-                    <th className="px-4 py-3">Ngày tạo</th>
-                    <th className="px-4 py-3">Truy cập gần nhất</th>
-                    <th className="px-4 py-3">Đề đã tạo (Hôm nay / Tổng)</th>
-                    <th className="px-4 py-3">Trạng thái</th>
-                    <th className="px-4 py-3 text-right">Hành động</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {guests.map((guest) => (
-                    <tr key={guest.guestId} className={guest.isBlocked ? 'bg-rose-50/40' : ''}>
-                      <td className="px-4 py-3">
-                        <p className="font-mono text-xs font-bold text-slate-800">
-                          {guest.guestId}
-                        </p>
-                        {guest.mergedUserId && (
-                          <p className="text-[11px] text-emerald-700 font-semibold mt-0.5">
-                            Đã đồng bộ vào User: {guest.mergedUserId.slice(0, 14)}...
-                          </p>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-xs text-slate-600">
-                        {formatDate(guest.createdAt)}
-                      </td>
-                      <td className="px-4 py-3 text-xs text-slate-600">
-                        {formatDate(guest.lastActiveAt)}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className="font-bold text-slate-900">
-                          {guest.dailyGeneratedCount}
-                        </span>{' '}
-                        <span className="text-xs text-slate-500">/ {guest.generatedCount}</span>
-                      </td>
-                      <td className="px-4 py-3">
-                        {guest.isBlocked ? (
-                          <span className="inline-flex rounded-full bg-rose-100 px-2.5 py-0.5 text-xs font-bold text-rose-800">
-                            Đã chặn
-                          </span>
-                        ) : (
-                          <span className="inline-flex rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
-                            Hoạt động
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          disabled={busyId === guest.guestId}
-                          onClick={() => void toggleGuestBlock(guest)}
-                          className={`rounded-lg px-3 py-1.5 text-xs font-bold transition cursor-pointer disabled:opacity-50 ${
-                            guest.isBlocked
-                              ? 'border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                              : 'border border-rose-300 bg-rose-50 text-rose-800 hover:bg-rose-100'
-                          }`}
-                        >
-                          {guest.isBlocked ? 'Bỏ chặn' : 'Chặn'}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {guests.length === 0 && <EmptyState />}
-            </div>
+            <AdminGuestList
+              guests={guestPage.guests}
+              total={guestPage.total}
+              limit={guestPage.limit}
+              offset={guestPage.offset}
+              isLoadingPage={isGuestPageLoading}
+              busyId={busyId}
+              onPageChange={(nextOffset) => void handleGuestPageChange(nextOffset)}
+              onToggleBlock={(guest) => void toggleGuestBlock(guest)}
+            />
           )}
 
           {tab === 'drafts' && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4">
-                <div className="flex flex-wrap gap-2">
-                  {(
-                    [
-                      ['draft', 'Chờ duyệt (Draft)'],
-                      ['approved', 'Đã duyệt'],
-                      ['all', 'Tất cả'],
-                    ] as const
-                  ).map(([id, label]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => setDraftFilter(id)}
-                      className={`rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer ${
-                        draftFilter === id
-                          ? 'bg-indigo-600 text-white'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                <p className="text-xs font-semibold text-slate-500">
-                  Hiển thị {filteredDrafts.length} câu hỏi
-                </p>
-              </div>
-
-              <div className="space-y-4">
-                {filteredDrafts.map((item) => (
-                  <article
-                    key={item.id}
-                    className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span
-                          className={`rounded-full border px-2.5 py-0.5 font-bold ${
-                            item.status === 'approved'
-                              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                              : 'border-amber-200 bg-amber-50 text-amber-800'
-                          }`}
-                        >
-                          {item.status === 'approved' ? 'Đã duyệt' : 'Draft'}
-                        </span>
-                        <span
-                          className={`rounded-full border px-2.5 py-0.5 font-semibold ${getSubjectBadgeClasses(item.subject)}`}
-                        >
-                          {item.subject}
-                        </span>
-                        <span
-                          className={`rounded-full border px-2.5 py-0.5 font-semibold ${getDifficultyBadgeClasses(item.difficulty)}`}
-                        >
-                          {getDifficultyLabel(item.difficulty)}
-                        </span>
-                        <span className="text-slate-500">
-                          {item.grade} · {item.chapter || item.quizTitle} · Tạo bởi{' '}
-                          {item.creatorType === 'guest'
-                            ? `Guest (#${item.creatorId.slice(0, 8)})`
-                            : 'User'}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        {item.status === 'draft' && (
-                          <button
-                            type="button"
-                            disabled={busyId === item.id}
-                            onClick={() => void handleApproveDraft(item)}
-                            className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
-                          >
-                            Duyệt
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          disabled={busyId === item.id}
-                          onClick={() => void handleDeleteDraft(item)}
-                          className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50 cursor-pointer"
-                        >
-                          Xóa
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="text-sm font-bold text-slate-900">
-                      <MathText text={item.question.questionText} />
-                    </div>
-
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      {item.question.options.map((opt) => {
-                        const isCorrect = opt.key === item.question.correctAnswer;
-                        return (
-                          <div
-                            key={opt.key}
-                            className={`rounded-xl border px-3 py-2 text-xs ${
-                              isCorrect
-                                ? 'border-emerald-300 bg-emerald-50/70 font-semibold text-emerald-900'
-                                : 'border-slate-200 bg-slate-50 text-slate-700'
-                            }`}
-                          >
-                            <span className="font-bold mr-1.5">{opt.key}.</span>
-                            <MathText text={opt.text} />
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    {item.question.explanation && (
-                      <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 px-3 py-2 text-xs text-slate-700">
-                        <span className="font-bold text-indigo-800">Giải thích: </span>
-                        <MathText text={item.question.explanation} />
-                      </div>
-                    )}
-                  </article>
-                ))}
-                {filteredDrafts.length === 0 && <EmptyState />}
-              </div>
-            </div>
+            <AdminQuestionList
+              questions={draftQuestions}
+              filter={draftFilter}
+              busyId={busyId}
+              onFilterChange={setDraftFilter}
+              onApprove={(item) => void handleApproveDraft(item)}
+              onDelete={(item) => void handleDeleteDraft(item)}
+            />
           )}
 
           {tab === 'users' && (
-            <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
-              <table className="w-full min-w-[900px] text-left text-sm">
-                <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-                  <tr>
-                    <th className="px-4 py-3">Tài khoản</th>
-                    <th className="px-4 py-3">Vai trò</th>
-                    <th className="px-4 py-3">Ngày đăng ký</th>
-                    <th className="px-4 py-3">Đăng nhập cuối</th>
-                    <th className="px-4 py-3">Đề đã tạo</th>
-                    <th className="px-4 py-3">Bài đã làm</th>
-                    <th className="px-4 py-3">Điểm TB</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {users.map((user) => (
-                    <tr key={user.id}>
-                      <td className="px-4 py-3">
-                        <p className="font-bold text-slate-800">{user.displayName}</p>
-                        <p className="text-xs text-slate-500">{user.email}</p>
-                      </td>
-                      <td className="px-4 py-3">
-                        {user.role === 'admin' ? 'Quản trị viên' : 'Người dùng'}
-                      </td>
-                      <td className="px-4 py-3">{formatDate(user.createdAt)}</td>
-                      <td className="px-4 py-3">
-                        {user.lastLoginAt ? formatDate(user.lastLoginAt) : 'Chưa đăng nhập'}
-                      </td>
-                      <td className="px-4 py-3">{user.createdQuizCount}</td>
-                      <td className="px-4 py-3">{user.attemptCount}</td>
-                      <td className="px-4 py-3">
-                        {user.averageScore === null ? '—' : user.averageScore.toFixed(1)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <AdminUserList
+              users={users}
+              currentAdminId={currentAdminId}
+              busyId={busyId}
+              onToggleStatus={(user) => void handleToggleUserStatus(user)}
+            />
           )}
 
           {tab === 'quizzes' && (
@@ -509,7 +400,9 @@ export const AdminDashboard: React.FC = () => {
                       <h2 className="font-bold text-slate-900">{quiz.title}</h2>
                       <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-600">
                         <span
-                          className={`rounded-full border px-2.5 py-1 font-semibold ${getSubjectBadgeClasses(quiz.subject)}`}
+                          className={`rounded-full border px-2.5 py-1 font-semibold ${getSubjectBadgeClasses(
+                            quiz.subject
+                          )}`}
                         >
                           {quiz.subject}
                         </span>
@@ -602,7 +495,9 @@ const AttemptsTable: React.FC<{ attempts: AdminAttemptStats[] }> = ({ attempts }
             <td className="px-4 py-3 font-semibold">{attempt.quizTitle}</td>
             <td className="px-4 py-3">
               <span
-                className={`mr-2 inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold ${getSubjectBadgeClasses(attempt.subject)}`}
+                className={`mr-2 inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold ${getSubjectBadgeClasses(
+                  attempt.subject
+                )}`}
               >
                 {attempt.subject}
               </span>

@@ -342,6 +342,7 @@ export interface AccountUser {
   email: string;
   displayName: string;
   role: 'user' | 'admin';
+  status?: 'active' | 'banned';
 }
 
 export interface PublicQuizSummary {
@@ -404,6 +405,18 @@ export interface AdminGuestStats {
   isBlocked: boolean;
   mergedUserId: string | null;
   userAgent: string;
+  guest_id?: string;
+  created_at?: string;
+  last_active?: string;
+  quizzes_created?: number;
+  is_blocked?: boolean;
+}
+
+export interface AdminGuestPageResponse {
+  guests: AdminGuestStats[];
+  total: number;
+  limit: number;
+  offset: number;
 }
 
 export interface AdminDraftQuestion {
@@ -423,6 +436,9 @@ export interface AdminDraftQuestion {
 }
 
 export interface AdminOverview {
+  totalUsers: number;
+  totalQuizzesCreatedToday: number;
+  totalQuizzesCompleted: number;
   uniqueVisitors: number;
   totalVisits: number;
   registeredUsers: number;
@@ -435,6 +451,7 @@ export interface AdminOverview {
 }
 
 export interface AdminUserStats extends AccountUser {
+  status: 'active' | 'banned';
   createdAt: string;
   lastLoginAt: string | null;
   createdQuizCount: number;
