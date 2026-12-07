@@ -21,6 +21,8 @@ interface QuizDetailScreenProps {
   onBackToUpload: () => void;
   backLabel?: string;
   onDeleteQuestion?: (questionId: string) => void;
+  isGuest?: boolean;
+  onRequestSaveLogin?: () => void;
 }
 
 export const QuizDetailScreen: React.FC<QuizDetailScreenProps> = ({
@@ -29,6 +31,8 @@ export const QuizDetailScreen: React.FC<QuizDetailScreenProps> = ({
   onEditQuestions,
   onBackToUpload,
   backLabel = 'Quay lại trang tải tài liệu',
+  isGuest = false,
+  onRequestSaveLogin,
 }) => {
   const [filterDifficulty, setFilterDifficulty] = useState<string>('all');
   const [filterChapter, setFilterChapter] = useState<string>('all');
@@ -215,6 +219,19 @@ export const QuizDetailScreen: React.FC<QuizDetailScreenProps> = ({
               <span className="material-symbols-outlined text-[18px]">content_copy</span>
               <span>Sao chép</span>
             </button>
+
+            {isGuest && onRequestSaveLogin && (
+              <button
+                type="button"
+                onClick={onRequestSaveLogin}
+                id="btn-guest-save-quiz"
+                className="px-3.5 py-2.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-xs font-bold text-amber-900 transition-all flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                title="Đăng nhập để lưu bộ đề vào hồ sơ"
+              >
+                <span className="material-symbols-outlined text-[17px] text-amber-700">lock</span>
+                <span>Lưu bộ đề</span>
+              </button>
+            )}
 
             <button
               onClick={onStartQuiz}

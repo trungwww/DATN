@@ -379,12 +379,59 @@ export interface QuizHistoryResponse {
   attempts: QuizAttemptHistoryItem[];
 }
 
+export interface GuestSessionStatus {
+  actorType: 'user' | 'guest';
+  guestId: string | null;
+  dailyUsed: number;
+  dailyLimit: number;
+  remainingToday: number;
+  isBlocked: boolean;
+}
+
+export interface AdminGuestDailyPoint {
+  date: string;
+  label: string;
+  newGuests: number;
+  activeGuests: number;
+}
+
+export interface AdminGuestStats {
+  guestId: string;
+  createdAt: string;
+  lastActiveAt: string;
+  generatedCount: number;
+  dailyGeneratedCount: number;
+  isBlocked: boolean;
+  mergedUserId: string | null;
+  userAgent: string;
+}
+
+export interface AdminDraftQuestion {
+  id: string;
+  quizId: string | null;
+  quizTitle: string;
+  subject: string;
+  grade: string;
+  chapter: string;
+  difficulty: 'easy' | 'medium' | 'hard';
+  status: 'draft' | 'approved';
+  creatorType: 'user' | 'guest';
+  creatorId: string;
+  question: Question;
+  createdAt: string;
+  approvedAt: string | null;
+}
+
 export interface AdminOverview {
   uniqueVisitors: number;
   totalVisits: number;
   registeredUsers: number;
+  totalGuests: number;
+  todayGenerations: number;
+  pendingDraftQuestions: number;
   totalQuizzes: number;
   totalAttempts: number;
+  guestDailyTraffic: AdminGuestDailyPoint[];
 }
 
 export interface AdminUserStats extends AccountUser {
@@ -456,4 +503,25 @@ export interface SampleDocument {
   content: string;
   chapters: DocumentChapter[];
   knowledgeUnits: KnowledgeUnit[];
+}
+
+export type GdptDifficultyLabel = 'Nhận biết' | 'Thông hiểu' | 'Vận dụng' | 'Vận dụng cao';
+
+export interface GdptQuestionItem {
+  content: string;
+  options: [string, string, string, string];
+  correct_index: number;
+  explanation: string;
+  difficulty: GdptDifficultyLabel;
+  chapter?: string;
+}
+
+export interface GdptGenerateResponse {
+  subject: string;
+  grade: string;
+  mode: 'single' | 'batch';
+  questions: GdptQuestionItem[];
+  quizSet: QuizSet | null;
+  emptyReason?: string;
+  warnings?: string[];
 }

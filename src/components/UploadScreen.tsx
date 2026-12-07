@@ -10,6 +10,7 @@ import {
   DocumentSource,
   CognitiveLevel,
   CognitiveLevelDistribution,
+  GuestSessionStatus,
   MAX_DOCUMENT_QUESTION_COUNT,
 } from '../types';
 import { SAMPLE_DOCUMENTS, RECENT_QUIZZES_LIST } from '../data/sampleData';
@@ -20,6 +21,7 @@ import {
 } from '../utils/matrixUtils';
 import { extractDocumentApi, processDocumentApi } from '../services/api';
 import { AiTextFlow } from './AiTextFlow';
+import { GdptFlow } from './GdptFlow';
 
 interface UploadScreenProps {
   onStartGenerate: (config: {
@@ -39,7 +41,10 @@ interface UploadScreenProps {
   onSelectRecentQuiz: (quiz: QuizSet) => void;
   onRegisterDocument?: (doc: DocumentSource | SampleDocument) => void;
   onQuizCreated?: (quiz: QuizSet) => void;
-  initialTab?: 'upload' | 'text';
+  initialTab?: 'upload' | 'text' | 'gdpt';
+  isGuest?: boolean;
+  guestQuota?: GuestSessionStatus | null;
+  onRequestLogin?: () => void;
 }
 
 const COGNITIVE_LEVEL_FIELDS: {
@@ -58,8 +63,11 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   onRegisterDocument,
   onQuizCreated,
   initialTab = 'upload',
+  isGuest = false,
+  guestQuota = null,
+  onRequestLogin,
 }) => {
-  const [activeTab, setActiveTab] = useState<'upload' | 'text'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'upload' | 'text' | 'gdpt'>(initialTab);
   useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab]);
@@ -106,7 +114,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const scrollToWorkspace = (targetTab?: 'upload' | 'text') => {
+  const scrollToWorkspace = (targetTab?: 'upload' | 'text' | 'gdpt') => {
     if (targetTab) {
       setActiveTab(targetTab);
       setExtractionError(null);
@@ -341,11 +349,12 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
           <div className="flex flex-wrap items-center gap-3.5 pt-1">
             <button
               type="button"
+              id="hero-create-quiz-now-btn"
               onClick={() => scrollToWorkspace('upload')}
               className="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-violet-600 text-white font-bold text-sm sm:text-base shadow-md shadow-indigo-500/20 hover:from-indigo-700 hover:to-violet-700 hover:shadow-lg hover:-translate-y-0.5 transition-all inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <span className="material-symbols-outlined text-[20px]">upload_file</span>
-              <span>Bắt đầu từ tài liệu</span>
+              <span className="material-symbols-outlined text-[20px]">bolt</span>
+              <span>Tạo đề ngay</span>
             </button>
 
             <button
@@ -356,7 +365,21 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
               <span className="material-symbols-outlined text-[20px] text-violet-600">auto_awesome</span>
               <span>Tạo nhanh theo chủ đề</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => scrollToWorkspace('gdpt')}
+              className="px-5 py-3.5 rounded-2xl bg-white border border-emerald-200 hover:border-emerald-400 hover:text-emerald-800 text-slate-700 font-semibold text-sm sm:text-base shadow-2xs transition-all inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[20px] text-emerald-600">menu_book</span>
+              <span>Ngân hàng GDPT 2018</span>
+            </button>
           </div>
+
+          <p className="text-sm font-semibold text-emerald-700 flex items-center gap-1.5">
+            <span className="material-symbols-outlined text-[18px]">check_circle</span>
+            <span>Không cần đăng nhập vẫn có thể làm bài thử.</span>
+          </p>
 
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-medium text-slate-500 pt-1">
             <span>Hỗ trợ PDF, DOCX, TXT</span>
@@ -407,7 +430,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
       {/* Main Input Container Card */}
       <section id="tao-de-workspace" className="scroll-mt-24 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 px-1">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 px-1">
           <div>
             <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
               Không gian tạo đề thi của bạn
@@ -416,6 +439,28 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
               Chọn tải tài liệu có sẵn hoặc mô tả chủ đề để AI biên soạn nội dung và tạo đề ngay.
             </p>
           </div>
+
+          {isGuest && guestQuota && guestQuota.actorType === 'guest' && (
+            <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-2.5 text-xs font-semibold text-amber-900">
+              <span className="material-symbols-outlined text-[17px] text-amber-700">
+                {guestQuota.isBlocked ? 'block' : 'hourglass_top'}
+              </span>
+              <span>
+                {guestQuota.isBlocked
+                  ? 'Phiên khách đang bị tạm khóa.'
+                  : `Chế độ Khách: còn ${guestQuota.remainingToday}/${guestQuota.dailyLimit} lượt tạo đề hôm nay.`}
+              </span>
+              {onRequestLogin && (
+                <button
+                  type="button"
+                  onClick={onRequestLogin}
+                  className="font-bold text-indigo-700 underline hover:text-violet-700 cursor-pointer"
+                >
+                  Đăng nhập để không giới hạn
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="bg-white rounded-[28px] border border-slate-200/90 shadow-sm overflow-hidden">
@@ -452,6 +497,22 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             >
               <span className="material-symbols-outlined text-[20px]">auto_awesome</span>
               <span>Tạo đề từ yêu cầu AI</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('gdpt');
+                setExtractionError(null);
+              }}
+              id="tab-gdpt-2018"
+              className={`flex-1 sm:flex-none px-5 py-2.5 rounded-2xl flex items-center justify-center gap-2 transition-all whitespace-nowrap cursor-pointer ${
+                activeTab === 'gdpt'
+                  ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[20px]">menu_book</span>
+              <span>Ngân hàng GDPT 2018</span>
             </button>
           </div>
 
@@ -601,7 +662,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                 </div>
               </div>
             </div>
-          ) : (
+          ) : activeTab === 'text' ? (
             <AiTextFlow
               onQuizCreated={(quiz) => {
                 if (onQuizCreated) {
@@ -618,6 +679,16 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                     grade,
                     isPublic: sharePublicly,
                   });
+                }
+              }}
+            />
+          ) : (
+            <GdptFlow
+              onQuizCreated={(quiz) => {
+                if (onQuizCreated) {
+                  onQuizCreated(quiz);
+                } else {
+                  onSelectRecentQuiz(quiz);
                 }
               }}
             />

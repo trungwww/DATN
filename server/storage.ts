@@ -10,6 +10,9 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   AdminAttemptStats,
+  AdminDraftQuestion,
+  AdminGuestDailyPoint,
+  AdminGuestStats,
   AdminOverview,
   AdminQuizAttempt,
   AdminQuizStats,
@@ -18,6 +21,7 @@ import {
   KnowledgePackage,
   ParsedQuizRequest,
   PublicQuizSummary,
+  Question,
   QuizAttempt,
   QuizAttemptHistoryItem,
   QuizAttemptRecord,
@@ -112,7 +116,115 @@ interface AdminUserAttemptRow extends RowDataPacket {
   grade?: string;
 }
 
+// ==========================================
+// IN-MEMORY FALLBACK STORE (when MySQL is unavailable)
+// ==========================================
+interface MemoryUserRecord {
+  user: AccountUser;
+  passwordHash: string;
+  createdAt: string;
+  lastLoginAt: string | null;
+}
+
+interface MemorySessionRecord {
+  userId: string;
+  expiresAtMs: number;
+}
+
+interface MemoryQuizRecord {
+  quiz: QuizSet;
+  userId: string | null;
+  guestId?: string | null;
+  knowledgePackageId: string | null;
+  createdAt: string;
+  subject: string;
+  grade: string;
+  isPublic: boolean;
+  isSample: boolean;
+  attemptCount: number;
+}
+
+interface MemoryAttemptRecord {
+  userId: string | null;
+  guestId?: string | null;
+  record: QuizAttemptRecord;
+  createdAt: string;
+}
+
+interface MemoryPublicExamAttemptRecord {
+  id: number;
+  attemptId: string;
+  quizId: string;
+  userId: string | null;
+  guestId?: string | null;
+  visitorId: string | null;
+  score: number;
+  totalQuestions: number;
+  correctCount: number;
+  durationSeconds: number;
+  submittedAt: string;
+  attempt: QuizAttempt;
+  quizSet: QuizSet;
+}
+
+interface MemoryVisitorRecord {
+  visitorId: string;
+  firstVisitAtMs: number;
+  lastVisitAtMs: number;
+  lastCountedAtMs: number;
+  visitCount: number;
+  userAgent: string;
+}
+
+interface MemoryGuestSessionRecord {
+  guestId: string;
+  createdAt: string;
+  lastActiveAt: string;
+  generatedCount: number;
+  dailyGeneratedCount: number;
+  dailyResetDate: string;
+  isBlocked: boolean;
+  mergedUserId: string | null;
+  userAgent: string;
+}
+
+interface MemoryDraftQuestionRecord {
+  id: string;
+  quizId: string | null;
+  quizTitle: string;
+  subject: string;
+  grade: string;
+  chapter: string;
+  difficulty: 'easy' | 'medium' | 'hard';
+  status: 'draft' | 'approved';
+  creatorType: 'user' | 'guest';
+  creatorId: string;
+  question: Question;
+  createdAt: string;
+  approvedAt: string | null;
+}
+
+const memStore = {
+  usersById: new Map<string, MemoryUserRecord>(),
+  userIdByEmail: new Map<string, string>(),
+  sessions: new Map<string, MemorySessionRecord>(),
+  requests: new Map<string, ParsedQuizRequest>(),
+  knowledgePackages: new Map<string, KnowledgePackage>(),
+  quizzes: new Map<string, MemoryQuizRecord>(),
+  attempts: new Map<string, MemoryAttemptRecord>(),
+  examAttempts: [] as MemoryPublicExamAttemptRecord[],
+  nextExamAttemptId: 1,
+  visitors: new Map<string, MemoryVisitorRecord>(),
+  guestSessions: new Map<string, MemoryGuestSessionRecord>(),
+  draftQuestions: new Map<string, MemoryDraftQuestionRecord>(),
+};
+
+let memoryMode = false;
 let pool: Pool | null = null;
+
+function isMemoryMode(): boolean {
+  return memoryMode;
+}
 
 function getPool(): Pool {
   if (!pool) {
@@ -283,11 +395,14 @@ async function ensureFeatureColumns(
   const columns = [
     { table: 'quizai_users', name: 'role', definition: "ENUM('user', 'admin') NOT NULL DEFAULT 'user'" },
     { table: 'quizai_users', name: 'last_login_at', definition: 'DATETIME NULL' },
+    { table: 'quizai_quizzes', name: 'guest_id', definition: 'VARCHAR(64) NULL AFTER user_id' },
     { table: 'quizai_quizzes', name: 'subject', definition: "VARCHAR(100) NOT NULL DEFAULT 'Khác'" },
     { table: 'quizai_quizzes', name: 'grade', definition: "VARCHAR(50) NOT NULL DEFAULT 'Chưa phân loại'" },
     { table: 'quizai_quizzes', name: 'is_public', definition: 'BOOLEAN NOT NULL DEFAULT FALSE' },
     { table: 'quizai_quizzes', name: 'is_sample', definition: 'BOOLEAN NOT NULL DEFAULT FALSE' },
     { table: 'quizai_quizzes', name: 'attempt_count', definition: 'INT NOT NULL DEFAULT 0' },
+    { table: 'quizai_attempts', name: 'guest_id', definition: 'VARCHAR(64) NULL AFTER user_id' },
+    { table: 'quizai_exam_attempts', name: 'guest_id', definition: 'VARCHAR(64) NULL AFTER user_id' },
   ];
 
   for (const column of columns) {
@@ -303,10 +418,20 @@ async function ensureFeatureColumns(
     }
   }
 
+  // Ensure quizai_attempts.user_id is nullable so guest attempts can be stored prior to login merge
+  const [attemptUserCol] = await connection.execute<RowDataPacket[]>(
+    `SELECT IS_NULLABLE FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'quizai_attempts' AND COLUMN_NAME = 'user_id'`,
+    [database]
+  );
+  if (attemptUserCol.length > 0 && String(attemptUserCol[0].IS_NULLABLE) === 'NO') {
+    await connection.query('ALTER TABLE quizai_attempts MODIFY COLUMN user_id VARCHAR(191) NULL');
+  }
+
   const [indexes] = await connection.execute<RowDataPacket[]>(
     `SELECT INDEX_NAME FROM information_schema.STATISTICS
      WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'quizai_quizzes'
-       AND INDEX_NAME IN ('idx_quizai_quiz_public_subject_grade', 'idx_quizai_quiz_sample_subject_grade')`,
+       AND INDEX_NAME IN ('idx_quizai_quiz_public_subject_grade', 'idx_quizai_quiz_sample_subject_grade', 'idx_quizai_quiz_guest_created')`,
     [database]
   );
   const existingIndexNames = new Set(indexes.map((row) => String(row.INDEX_NAME)));
@@ -320,77 +445,97 @@ async function ensureFeatureColumns(
       'ALTER TABLE quizai_quizzes ADD INDEX idx_quizai_quiz_sample_subject_grade (is_sample, subject, grade)'
     );
   }
+  if (!existingIndexNames.has('idx_quizai_quiz_guest_created')) {
+    await connection.query(
+      'ALTER TABLE quizai_quizzes ADD INDEX idx_quizai_quiz_guest_created (guest_id, created_at)'
+    );
+  }
 }
 
 export async function initializeStorage(): Promise<void> {
-  if (pool) return;
+  if (pool || memoryMode) return;
 
   const database = process.env.MYSQL_DATABASE || 'quizz_ai';
-  const quotedDatabase = quoteDatabaseName(database);
-  const host = process.env.MYSQL_HOST || '127.0.0.1';
+  const host = process.env.MYSQL_HOST || '';
   const port = Number(process.env.MYSQL_PORT || 3306);
   const user = process.env.MYSQL_USER || 'root';
   const password = process.env.MYSQL_PASSWORD || '';
 
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error('MYSQL_PORT must be a valid TCP port.');
+  if (!host) {
+    console.warn('[AI Studio] MYSQL_HOST not configured — using in-memory mock storage.');
+    memoryMode = true;
+    return;
   }
 
-  const schema = await readFile(path.join(process.cwd(), 'server', 'schema.sql'), 'utf8');
-  const bootstrap = await createConnection({
-    host,
-    port,
-    user,
-    password,
-    multipleStatements: true,
-    charset: 'utf8mb4',
-    timezone: 'Z',
-  });
-
   try {
-    await bootstrap.query(
-      `CREATE DATABASE IF NOT EXISTS ${quotedDatabase} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-       USE ${quotedDatabase};`
-    );
-    await bootstrap.query(schema);
-    await ensureQuizOwnerColumn(bootstrap, database);
-    await ensureFeatureColumns(bootstrap, database);
-    await bootstrap.query(
-      `UPDATE quizai_quizzes q
-       SET attempt_count =
-         (SELECT COUNT(*) FROM quizai_attempts a
-          WHERE a.quiz_id = q.id AND a.attempt_type = 'quiz') +
-         (SELECT COUNT(*) FROM quizai_exam_attempts a
-          WHERE a.quiz_id = q.id AND a.user_id IS NULL)`
-    );
-  } finally {
-    await bootstrap.end();
-  }
+    const quotedDatabase = quoteDatabaseName(database);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      throw new Error('MYSQL_PORT must be a valid TCP port.');
+    }
 
-  pool = createPool({
-    host,
-    port,
-    user,
-    password,
-    database,
-    waitForConnections: true,
-    connectionLimit: 10,
-    queueLimit: 0,
-    charset: 'utf8mb4',
-    timezone: 'Z',
-  });
+    const schema = await readFile(path.join(process.cwd(), 'server', 'schema.sql'), 'utf8');
+    const bootstrap = await createConnection({
+      host,
+      port,
+      user,
+      password,
+      multipleStatements: true,
+      charset: 'utf8mb4',
+      timezone: 'Z',
+      connectTimeout: 2500,
+    });
 
-  try {
+    try {
+      await bootstrap.query(
+        `CREATE DATABASE IF NOT EXISTS ${quotedDatabase} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+         USE ${quotedDatabase};`
+      );
+      await bootstrap.query(schema);
+      await ensureQuizOwnerColumn(bootstrap, database);
+      await ensureFeatureColumns(bootstrap, database);
+      await bootstrap.query(
+        `UPDATE quizai_quizzes q
+         SET attempt_count =
+           (SELECT COUNT(*) FROM quizai_attempts a
+            WHERE a.quiz_id = q.id AND a.attempt_type = 'quiz') +
+           (SELECT COUNT(*) FROM quizai_exam_attempts a
+            WHERE a.quiz_id = q.id AND a.user_id IS NULL)`
+      );
+    } finally {
+      await bootstrap.end();
+    }
+
+    pool = createPool({
+      host,
+      port,
+      user,
+      password,
+      database,
+      waitForConnections: true,
+      connectionLimit: 10,
+      queueLimit: 0,
+      charset: 'utf8mb4',
+      timezone: 'Z',
+      connectTimeout: 2500,
+    });
+
     await pool.query('SELECT 1');
     await migrateLegacyJsonStore();
   } catch (error) {
-    await pool.end();
-    pool = null;
-    throw error;
+    if (pool) {
+      await pool.end().catch(() => {});
+      pool = null;
+    }
+    console.warn(
+      '[AI Studio] MySQL not connected — using in-memory mock storage:',
+      error instanceof Error ? error.message : error
+    );
+    memoryMode = true;
   }
 }
 
 export async function closeStorage(): Promise<void> {
+  memoryMode = false;
   if (!pool) return;
   const activePool = pool;
   pool = null;
@@ -403,6 +548,23 @@ export async function createAccountWithSession(
   tokenHash: string,
   expiresAt: Date
 ): Promise<void> {
+  if (isMemoryMode()) {
+    if (memStore.userIdByEmail.has(user.email)) {
+      const dupErr = Object.assign(new Error('Duplicate email'), { code: 'ER_DUP_ENTRY' });
+      throw dupErr;
+    }
+    const now = new Date().toISOString();
+    memStore.usersById.set(user.id, {
+      user: { ...user },
+      passwordHash,
+      createdAt: now,
+      lastLoginAt: now,
+    });
+    memStore.userIdByEmail.set(user.email, user.id);
+    memStore.sessions.set(tokenHash, { userId: user.id, expiresAtMs: expiresAt.getTime() });
+    return;
+  }
+
   await withTransaction(async (connection) => {
     await connection.execute(
       `INSERT INTO quizai_users (id, email, display_name, password_hash, created_at, last_login_at)
@@ -420,6 +582,14 @@ export async function getAccountCredentials(email: string): Promise<{
   user: AccountUser;
   passwordHash: string;
 } | null> {
+  if (isMemoryMode()) {
+    const userId = memStore.userIdByEmail.get(email);
+    if (!userId) return null;
+    const record = memStore.usersById.get(userId);
+    if (!record) return null;
+    return { user: { ...record.user }, passwordHash: record.passwordHash };
+  }
+
   const [rows] = await getPool().execute<AccountRow[]>(
     'SELECT id, email, display_name, password_hash, role FROM quizai_users WHERE email = ?',
     [email]
@@ -442,6 +612,15 @@ export async function createAuthSession(
   tokenHash: string,
   expiresAt: Date
 ): Promise<void> {
+  if (isMemoryMode()) {
+    const now = Date.now();
+    for (const [k, s] of memStore.sessions) {
+      if (s.expiresAtMs <= now) memStore.sessions.delete(k);
+    }
+    memStore.sessions.set(tokenHash, { userId, expiresAtMs: expiresAt.getTime() });
+    return;
+  }
+
   await getPool().execute('DELETE FROM quizai_sessions WHERE expires_at <= UTC_TIMESTAMP()');
   await getPool().execute(
     'INSERT INTO quizai_sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)',
@@ -450,6 +629,12 @@ export async function createAuthSession(
 }
 
 export async function updateLastLogin(userId: string): Promise<void> {
+  if (isMemoryMode()) {
+    const record = memStore.usersById.get(userId);
+    if (record) record.lastLoginAt = new Date().toISOString();
+    return;
+  }
+
   await getPool().execute(
     'UPDATE quizai_users SET last_login_at = UTC_TIMESTAMP() WHERE id = ?',
     [userId]
@@ -457,6 +642,13 @@ export async function updateLastLogin(userId: string): Promise<void> {
 }
 
 export async function getAccountForSession(tokenHash: string): Promise<AccountUser | null> {
+  if (isMemoryMode()) {
+    const session = memStore.sessions.get(tokenHash);
+    if (!session || session.expiresAtMs <= Date.now()) return null;
+    const record = memStore.usersById.get(session.userId);
+    return record ? { ...record.user } : null;
+  }
+
   const [rows] = await getPool().execute<AccountRow[]>(
     `SELECT u.id, u.email, u.display_name, u.password_hash, u.role
      FROM quizai_sessions s
@@ -474,6 +666,11 @@ export async function getAccountForSession(tokenHash: string): Promise<AccountUs
 }
 
 export async function deleteAuthSession(tokenHash: string): Promise<void> {
+  if (isMemoryMode()) {
+    memStore.sessions.delete(tokenHash);
+    return;
+  }
+
   await getPool().execute('DELETE FROM quizai_sessions WHERE token_hash = ?', [tokenHash]);
 }
 
@@ -485,6 +682,35 @@ export async function saveQuizAttemptRecord(
     ...record,
     quizSet: sanitizeQuizSetDiagrams(record.quizSet),
   };
+
+  if (isMemoryMode()) {
+    const existing = memStore.attempts.get(safeRecord.attempt.id);
+    if (existing) {
+      if (
+        existing.userId !== userId ||
+        existing.record.quizSet.id !== safeRecord.quizSet.id ||
+        existing.record.attemptType !== safeRecord.attemptType ||
+        (existing.record.sourceAttemptId || undefined) !== safeRecord.sourceAttemptId ||
+        JSON.stringify(existing.record.quizSet) !== JSON.stringify(safeRecord.quizSet) ||
+        JSON.stringify(existing.record.attempt.answers) !== JSON.stringify(safeRecord.attempt.answers)
+      ) {
+        throw new Error('Mã lượt làm bài đã được sử dụng cho dữ liệu khác.');
+      }
+      return existing.record;
+    }
+
+    memStore.attempts.set(safeRecord.attempt.id, {
+      userId,
+      record: safeRecord,
+      createdAt: safeRecord.attempt.completedAt,
+    });
+    if (safeRecord.attemptType === 'quiz') {
+      const q = memStore.quizzes.get(safeRecord.quizSet.id);
+      if (q) q.attemptCount += 1;
+    }
+    return safeRecord;
+  }
+
   try {
     await withTransaction(async (connection) => {
       await connection.execute(
@@ -549,6 +775,29 @@ export async function saveQuizAttemptRecord(
 }
 
 export async function trackVisitor(visitorId: string, userAgent: string): Promise<void> {
+  if (isMemoryMode()) {
+    const now = Date.now();
+    const existing = memStore.visitors.get(visitorId);
+    if (!existing) {
+      memStore.visitors.set(visitorId, {
+        visitorId,
+        firstVisitAtMs: now,
+        lastVisitAtMs: now,
+        lastCountedAtMs: now,
+        visitCount: 1,
+        userAgent: userAgent.slice(0, 255),
+      });
+    } else {
+      if (existing.lastCountedAtMs <= now - 30 * 60 * 1000) {
+        existing.visitCount += 1;
+        existing.lastCountedAtMs = now;
+      }
+      existing.lastVisitAtMs = now;
+      existing.userAgent = userAgent.slice(0, 255);
+    }
+    return;
+  }
+
   await getPool().execute(
     `INSERT INTO quizai_visitors
        (visitor_id, first_visit_at, last_visit_at, last_counted_at, visit_count, user_agent)
@@ -576,6 +825,38 @@ export async function savePublicQuizAttempt(
     ...record,
     quizSet: sanitizeQuizSetDiagrams(record.quizSet),
   };
+
+  if (isMemoryMode()) {
+    const q = memStore.quizzes.get(safeRecord.quizSet.id);
+    if (!q || (!q.isPublic && !q.isSample)) {
+      throw new Error('Bộ đề không còn được công khai.');
+    }
+    q.attemptCount += 1;
+    const now = new Date().toISOString();
+    memStore.examAttempts.push({
+      id: memStore.nextExamAttemptId++,
+      attemptId: safeRecord.attempt.id,
+      quizId: safeRecord.quizSet.id,
+      userId,
+      visitorId,
+      score: safeRecord.attempt.score,
+      totalQuestions: safeRecord.attempt.totalQuestions,
+      correctCount: safeRecord.attempt.correctCount,
+      durationSeconds: safeRecord.attempt.timeSpentSeconds,
+      submittedAt: now,
+      attempt: safeRecord.attempt,
+      quizSet: safeRecord.quizSet,
+    });
+    if (userId) {
+      memStore.attempts.set(safeRecord.attempt.id, {
+        userId,
+        record: safeRecord,
+        createdAt: safeRecord.attempt.completedAt,
+      });
+    }
+    return safeRecord;
+  }
+
   await withTransaction(async (connection) => {
     const [updatedQuiz] = await connection.execute<ResultSetHeader>(
       `UPDATE quizai_quizzes SET attempt_count = attempt_count + 1
@@ -624,27 +905,164 @@ export async function savePublicQuizAttempt(
   return safeRecord;
 }
 
+function getTodayDateKey(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function buildDailyDateSeries(days: number): string[] {
+  const result: string[] = [];
+  const now = new Date();
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - i));
+    result.push(d.toISOString().slice(0, 10));
+  }
+  return result;
+}
+
 export async function getAdminOverview(): Promise<AdminOverview> {
+  const today = getTodayDateKey();
+  const dateKeys = buildDailyDateSeries(14);
+
+  if (isMemoryMode()) {
+    let totalVisits = 0;
+    for (const v of memStore.visitors.values()) totalVisits += v.visitCount;
+    const guestAttempts = memStore.examAttempts.filter((a) => a.userId === null).length;
+
+    let todayGenerations = 0;
+    for (const q of memStore.quizzes.values()) {
+      if (!q.isSample && q.createdAt.slice(0, 10) === today) {
+        todayGenerations += 1;
+      }
+    }
+    for (const g of memStore.guestSessions.values()) {
+      if (g.dailyResetDate === today) {
+        todayGenerations = Math.max(todayGenerations, g.dailyGeneratedCount);
+      }
+    }
+    const guestTodaySum = [...memStore.guestSessions.values()].reduce(
+      (sum, g) => sum + (g.dailyResetDate === today ? g.dailyGeneratedCount : 0),
+      0
+    );
+    const quizTodayCount = [...memStore.quizzes.values()].filter(
+      (q) => !q.isSample && q.createdAt.slice(0, 10) === today
+    ).length;
+    todayGenerations = Math.max(quizTodayCount, guestTodaySum);
+
+    const pendingDraftQuestions = [...memStore.draftQuestions.values()].filter(
+      (q) => q.status === 'draft'
+    ).length;
+
+    const newByDay = new Map<string, number>();
+    const activeByDay = new Map<string, number>();
+    for (const g of memStore.guestSessions.values()) {
+      const cDate = g.createdAt.slice(0, 10);
+      const aDate = g.lastActiveAt.slice(0, 10);
+      newByDay.set(cDate, (newByDay.get(cDate) || 0) + 1);
+      activeByDay.set(aDate, (activeByDay.get(aDate) || 0) + 1);
+    }
+
+    const guestDailyTraffic: AdminGuestDailyPoint[] = dateKeys.map((date) => ({
+      date,
+      label: `${date.slice(8, 10)}/${date.slice(5, 7)}`,
+      newGuests: newByDay.get(date) || 0,
+      activeGuests: activeByDay.get(date) || 0,
+    }));
+
+    return {
+      uniqueVisitors: memStore.visitors.size,
+      totalVisits,
+      registeredUsers: memStore.usersById.size,
+      totalGuests: memStore.guestSessions.size,
+      todayGenerations,
+      pendingDraftQuestions,
+      totalQuizzes: memStore.quizzes.size,
+      totalAttempts: memStore.attempts.size + guestAttempts,
+      guestDailyTraffic,
+    };
+  }
+
   const [rows] = await getPool().query<RowDataPacket[]>(
     `SELECT
        (SELECT COUNT(*) FROM quizai_visitors) AS unique_visitors,
        (SELECT COALESCE(SUM(visit_count), 0) FROM quizai_visitors) AS total_visits,
        (SELECT COUNT(*) FROM quizai_users) AS registered_users,
+       (SELECT COUNT(*) FROM guest_sessions) AS total_guests,
+       (SELECT COUNT(*) FROM quizai_quizzes WHERE is_sample = FALSE AND LEFT(created_at, 10) = ?) AS today_quizzes,
+       (SELECT COALESCE(SUM(CASE WHEN daily_reset_date = ? THEN daily_generated_count ELSE 0 END), 0) FROM guest_sessions) AS today_guest_gens,
+       (SELECT COUNT(*) FROM quizai_draft_questions WHERE status = 'draft') AS pending_drafts,
        (SELECT COUNT(*) FROM quizai_quizzes) AS total_quizzes,
        (SELECT COUNT(*) FROM quizai_attempts) +
-       (SELECT COUNT(*) FROM quizai_exam_attempts WHERE user_id IS NULL) AS total_attempts`
+       (SELECT COUNT(*) FROM quizai_exam_attempts WHERE user_id IS NULL) AS total_attempts`,
+    [today, today]
   );
+
+  const [dailyRows] = await getPool().query<RowDataPacket[]>(
+    `SELECT DATE_FORMAT(created_at, '%Y-%m-%d') AS day_key, COUNT(*) AS new_count
+     FROM guest_sessions
+     WHERE created_at >= DATE_SUB(UTC_DATE(), INTERVAL 13 DAY)
+     GROUP BY day_key`
+  );
+  const [activeRows] = await getPool().query<RowDataPacket[]>(
+    `SELECT DATE_FORMAT(last_active_at, '%Y-%m-%d') AS day_key, COUNT(*) AS active_count
+     FROM guest_sessions
+     WHERE last_active_at >= DATE_SUB(UTC_DATE(), INTERVAL 13 DAY)
+     GROUP BY day_key`
+  );
+
+  const newMap = new Map(dailyRows.map((r) => [String(r.day_key), Number(r.new_count)]));
+  const activeMap = new Map(activeRows.map((r) => [String(r.day_key), Number(r.active_count)]));
+
+  const guestDailyTraffic: AdminGuestDailyPoint[] = dateKeys.map((date) => ({
+    date,
+    label: `${date.slice(8, 10)}/${date.slice(5, 7)}`,
+    newGuests: newMap.get(date) || 0,
+    activeGuests: activeMap.get(date) || 0,
+  }));
+
   const row = rows[0];
   return {
     uniqueVisitors: Number(row.unique_visitors),
     totalVisits: Number(row.total_visits),
     registeredUsers: Number(row.registered_users),
+    totalGuests: Number(row.total_guests),
+    todayGenerations: Math.max(Number(row.today_quizzes || 0), Number(row.today_guest_gens || 0)),
+    pendingDraftQuestions: Number(row.pending_drafts || 0),
     totalQuizzes: Number(row.total_quizzes),
     totalAttempts: Number(row.total_attempts),
+    guestDailyTraffic,
   };
 }
 
 export async function listAdminUsers(): Promise<AdminUserStats[]> {
+  if (isMemoryMode()) {
+    return [...memStore.usersById.values()]
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((u) => {
+        const createdQuizCount = [...memStore.quizzes.values()].filter(
+          (q) => q.userId === u.user.id
+        ).length;
+        const userAttempts = [...memStore.attempts.values()].filter(
+          (a) => a.userId === u.user.id
+        );
+        const averageScore =
+          userAttempts.length > 0
+            ? userAttempts.reduce((acc, a) => acc + a.record.attempt.score, 0) /
+              userAttempts.length
+            : null;
+        return {
+          id: u.user.id,
+          email: u.user.email,
+          displayName: u.user.displayName,
+          role: u.user.role,
+          createdAt: u.createdAt,
+          lastLoginAt: u.lastLoginAt,
+          createdQuizCount,
+          attemptCount: userAttempts.length,
+          averageScore,
+        };
+      });
+  }
+
   const [rows] = await getPool().query<RowDataPacket[]>(
     `SELECT u.id, u.email, u.display_name, u.role, u.created_at, u.last_login_at,
        (SELECT COUNT(*) FROM quizai_quizzes q WHERE q.user_id = u.id) AS created_quiz_count,
@@ -704,6 +1122,59 @@ function formatAdminUserAttempt(row: AdminUserAttemptRow): AdminQuizAttempt {
 }
 
 export async function listAdminQuizStats(): Promise<AdminQuizStats[]> {
+  if (isMemoryMode()) {
+    return [...memStore.quizzes.values()]
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((entry) => {
+        const guestAttempts = memStore.examAttempts
+          .filter((a) => a.quizId === entry.quiz.id && a.userId === null)
+          .map((a) => ({
+            id: String(a.id),
+            participant: a.visitorId
+              ? `Khách vãng lai (#${a.visitorId.slice(0, 8)})`
+              : 'Tài khoản không còn tồn tại',
+            score: a.score,
+            correctCount: a.correctCount,
+            totalQuestions: a.totalQuestions,
+            durationSeconds: a.durationSeconds,
+            submittedAt: a.submittedAt,
+          }));
+        const userAttempts = [...memStore.attempts.values()]
+          .filter((a) => a.record.quizSet.id === entry.quiz.id && a.record.attemptType === 'quiz')
+          .map((a) => ({
+            id: a.record.attempt.id,
+            participant: memStore.usersById.get(a.userId)?.user.displayName || 'Không rõ',
+            score: a.record.attempt.score,
+            correctCount: a.record.attempt.correctCount,
+            totalQuestions: a.record.attempt.totalQuestions,
+            durationSeconds: a.record.attempt.timeSpentSeconds,
+            submittedAt: a.record.attempt.completedAt || a.createdAt,
+          }));
+        const allQuizAttempts = [...guestAttempts, ...userAttempts].sort(
+          (l, r) => Date.parse(r.submittedAt) - Date.parse(l.submittedAt)
+        );
+        const averageScore =
+          allQuizAttempts.length > 0
+            ? allQuizAttempts.reduce((sum, a) => sum + a.score, 0) / allQuizAttempts.length
+            : null;
+        return {
+          id: entry.quiz.id,
+          title: entry.quiz.title,
+          subject: entry.subject,
+          grade: entry.grade,
+          totalQuestions: entry.quiz.questions.length,
+          recommendedMinutes: entry.quiz.recommendedMinutes,
+          attemptCount: entry.attemptCount,
+          isPublic: entry.isPublic,
+          creator: entry.userId
+            ? memStore.usersById.get(entry.userId)?.user.displayName || 'Không rõ'
+            : 'Không rõ',
+          averageScore,
+          attempts: allQuizAttempts,
+        };
+      });
+  }
+
   const [quizRows] = await getPool().query<AdminQuizRow[]>(
     `SELECT q.id, q.payload, q.subject, q.grade, q.is_public, q.attempt_count,
        COALESCE(u.display_name, 'Không rõ') AS creator,
@@ -765,6 +1236,46 @@ export async function listAdminQuizStats(): Promise<AdminQuizStats[]> {
 }
 
 export async function listAdminAttempts(): Promise<AdminAttemptStats[]> {
+  if (isMemoryMode()) {
+    const guestAttempts: AdminAttemptStats[] = memStore.examAttempts
+      .filter((a) => a.userId === null)
+      .map((a) => {
+        const q = memStore.quizzes.get(a.quizId);
+        return {
+          id: String(a.id),
+          participant: a.visitorId
+            ? `Khách vãng lai (#${a.visitorId.slice(0, 8)})`
+            : 'Tài khoản không còn tồn tại',
+          score: a.score,
+          correctCount: a.correctCount,
+          totalQuestions: a.totalQuestions,
+          durationSeconds: a.durationSeconds,
+          submittedAt: a.submittedAt,
+          quizTitle: q?.quiz.title || a.quizSet.title || 'Đề đã xóa',
+          subject: q?.subject || 'Khác',
+          grade: q?.grade || 'Chưa phân loại',
+        };
+      });
+    const userAttempts: AdminAttemptStats[] = [...memStore.attempts.values()].map((a) => {
+      const q = memStore.quizzes.get(a.record.quizSet.id);
+      return {
+        id: a.record.attempt.id,
+        participant: memStore.usersById.get(a.userId)?.user.displayName || 'Không rõ',
+        score: a.record.attempt.score,
+        correctCount: a.record.attempt.correctCount,
+        totalQuestions: a.record.attempt.totalQuestions,
+        durationSeconds: a.record.attempt.timeSpentSeconds,
+        submittedAt: a.record.attempt.completedAt || a.createdAt,
+        quizTitle: a.record.quizSet.title || 'Đề đã xóa',
+        subject: q?.subject || a.record.quizSet.subject || 'Khác',
+        grade: q?.grade || a.record.quizSet.grade || 'Chưa phân loại',
+      };
+    });
+    return [...guestAttempts, ...userAttempts].sort(
+      (left, right) => Date.parse(right.submittedAt) - Date.parse(left.submittedAt)
+    );
+  }
+
   const [guestRows] = await getPool().query<AdminAttemptRow[]>(
     `SELECT a.id, a.attempt_id, a.quiz_id, a.user_id, a.visitor_id, a.score,
        a.total_questions, a.correct_count, a.duration_seconds, a.submitted_at,
@@ -807,6 +1318,14 @@ export async function listAdminAttempts(): Promise<AdminAttemptStats[]> {
 }
 
 export async function setQuizVisibility(id: string, isPublic: boolean): Promise<boolean> {
+  if (isMemoryMode()) {
+    const entry = memStore.quizzes.get(id);
+    if (!entry) return false;
+    entry.isPublic = isPublic;
+    entry.quiz = { ...entry.quiz, isPublic };
+    return true;
+  }
+
   const [result] = await getPool().execute<ResultSetHeader>(
     'UPDATE quizai_quizzes SET is_public = ? WHERE id = ?',
     [isPublic, id]
@@ -815,6 +1334,10 @@ export async function setQuizVisibility(id: string, isPublic: boolean): Promise<
 }
 
 export async function deleteQuiz(id: string): Promise<boolean> {
+  if (isMemoryMode()) {
+    return memStore.quizzes.delete(id);
+  }
+
   const [result] = await getPool().execute<ResultSetHeader>(
     'DELETE FROM quizai_quizzes WHERE id = ?',
     [id]
@@ -826,6 +1349,12 @@ export async function getQuizAttemptRecord(
   userId: string,
   attemptId: string
 ): Promise<QuizAttemptRecord | null> {
+  if (isMemoryMode()) {
+    const entry = memStore.attempts.get(attemptId);
+    if (!entry || entry.userId !== userId) return null;
+    return entry.record;
+  }
+
   const [rows] = await getPool().execute<QuizAttemptRow[]>(
     `SELECT id, attempt_type, source_attempt_id, attempt_payload, quiz_payload
      FROM quizai_attempts WHERE user_id = ? AND id = ?`,
@@ -841,6 +1370,13 @@ export async function getQuizAttemptRecord(
 }
 
 export async function listQuizAttemptRecords(userId: string): Promise<QuizAttemptRecord[]> {
+  if (isMemoryMode()) {
+    return [...memStore.attempts.values()]
+      .filter((entry) => entry.userId === userId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((entry) => entry.record);
+  }
+
   const [rows] = await getPool().execute<QuizAttemptRow[]>(
     `SELECT id, attempt_type, source_attempt_id, attempt_payload, quiz_payload
      FROM quizai_attempts WHERE user_id = ? ORDER BY created_at DESC`,
@@ -855,6 +1391,11 @@ export async function listQuizAttemptRecords(userId: string): Promise<QuizAttemp
 }
 
 export async function saveAiRequest(req: ParsedQuizRequest): Promise<ParsedQuizRequest> {
+  if (isMemoryMode()) {
+    memStore.requests.set(req.id, req);
+    return req;
+  }
+
   await getPool().execute(
     `INSERT INTO quizai_requests (id, payload, created_at)
      VALUES (?, ?, ?)
@@ -865,6 +1406,10 @@ export async function saveAiRequest(req: ParsedQuizRequest): Promise<ParsedQuizR
 }
 
 export async function getAiRequest(id: string): Promise<ParsedQuizRequest | null> {
+  if (isMemoryMode()) {
+    return memStore.requests.get(id) ?? null;
+  }
+
   const [rows] = await getPool().execute<PayloadRow[]>(
     'SELECT payload FROM quizai_requests WHERE id = ?',
     [id]
@@ -873,11 +1418,21 @@ export async function getAiRequest(id: string): Promise<ParsedQuizRequest | null
 }
 
 export async function saveKnowledgePackage(pkg: KnowledgePackage): Promise<KnowledgePackage> {
+  if (isMemoryMode()) {
+    memStore.requests.set(pkg.request.id, pkg.request);
+    memStore.knowledgePackages.set(pkg.id, pkg);
+    return pkg;
+  }
+
   await withTransaction((connection) => storeKnowledgePackage(connection, pkg));
   return pkg;
 }
 
 export async function getKnowledgePackage(id: string): Promise<KnowledgePackage | null> {
+  if (isMemoryMode()) {
+    return memStore.knowledgePackages.get(id) ?? null;
+  }
+
   const [rows] = await getPool().execute<PayloadRow[]>(
     'SELECT payload FROM quizai_knowledge_packages WHERE id = ?',
     [id]
@@ -891,6 +1446,31 @@ export async function saveQuizAndSources(
   userId: string
 ): Promise<QuizSet> {
   const safeQuiz = sanitizeQuizSetDiagrams(quiz);
+
+  if (isMemoryMode()) {
+    if (knowledgePackage) {
+      const confirmedPackage = withKnowledgeReviewStatus(
+        { ...knowledgePackage, updatedAt: new Date().toISOString() },
+        'CONFIRMED'
+      );
+      memStore.requests.set(confirmedPackage.request.id, confirmedPackage.request);
+      memStore.knowledgePackages.set(confirmedPackage.id, confirmedPackage);
+    }
+    const existing = memStore.quizzes.get(safeQuiz.id);
+    memStore.quizzes.set(safeQuiz.id, {
+      quiz: safeQuiz,
+      userId,
+      knowledgePackageId: safeQuiz.knowledgePackageId || null,
+      createdAt: safeQuiz.createdAt,
+      subject: safeQuiz.subject?.trim() || 'Khác',
+      grade: safeQuiz.grade?.trim() || 'Chưa phân loại',
+      isPublic: safeQuiz.isPublic === true,
+      isSample: safeQuiz.isSample === true,
+      attemptCount: existing?.attemptCount ?? 0,
+    });
+    return safeQuiz;
+  }
+
   await withTransaction(async (connection) => {
     if (knowledgePackage) {
       const confirmedPackage = withKnowledgeReviewStatus(
@@ -905,6 +1485,26 @@ export async function saveQuizAndSources(
 }
 
 export async function saveQuizForUser(quiz: QuizSet, userId: string): Promise<QuizSet> {
+  if (isMemoryMode()) {
+    const safeQuiz = sanitizeQuizSetDiagrams(quiz);
+    const existing = memStore.quizzes.get(safeQuiz.id);
+    if (existing && existing.userId !== userId) {
+      throw new Error('Không thể ghi đè bộ đề không thuộc tài khoản này.');
+    }
+    memStore.quizzes.set(safeQuiz.id, {
+      quiz: safeQuiz,
+      userId,
+      knowledgePackageId: safeQuiz.knowledgePackageId || null,
+      createdAt: safeQuiz.createdAt,
+      subject: safeQuiz.subject?.trim() || 'Khác',
+      grade: safeQuiz.grade?.trim() || 'Chưa phân loại',
+      isPublic: safeQuiz.isPublic === true,
+      isSample: safeQuiz.isSample === true,
+      attemptCount: existing?.attemptCount ?? 0,
+    });
+    return safeQuiz;
+  }
+
   await withTransaction(async (connection) => {
     const [rows] = await connection.execute<RowDataPacket[]>(
       'SELECT user_id FROM quizai_quizzes WHERE id = ? FOR UPDATE',
@@ -930,7 +1530,25 @@ function quizFromRow(row: QuizRow): QuizSet {
   });
 }
 
+function quizFromMemoryEntry(entry: MemoryQuizRecord): QuizSet {
+  return sanitizeQuizSetDiagrams({
+    ...entry.quiz,
+    subject: entry.subject,
+    grade: entry.grade,
+    isPublic: entry.isPublic,
+    isSample: entry.isSample,
+    attemptCount: entry.attemptCount,
+  });
+}
+
 export async function getQuizById(id: string, userId?: string): Promise<QuizSet | null> {
+  if (isMemoryMode()) {
+    const entry = memStore.quizzes.get(id);
+    if (!entry) return null;
+    if (userId && entry.userId !== userId) return null;
+    return quizFromMemoryEntry(entry);
+  }
+
   const query = userId
     ? 'SELECT id, payload, subject, grade, is_public, attempt_count FROM quizai_quizzes WHERE id = ? AND user_id = ?'
     : 'SELECT id, payload, subject, grade, is_public, attempt_count FROM quizai_quizzes WHERE id = ?';
@@ -943,6 +1561,13 @@ export async function getQuizById(id: string, userId?: string): Promise<QuizSet 
 }
 
 export async function listQuizzes(userId: string): Promise<QuizSet[]> {
+  if (isMemoryMode()) {
+    return [...memStore.quizzes.values()]
+      .filter((entry) => entry.userId === userId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map(quizFromMemoryEntry);
+  }
+
   const [rows] = await getPool().execute<QuizRow[]>(
     `SELECT id, payload, subject, grade, is_public, attempt_count
      FROM quizai_quizzes WHERE user_id = ? ORDER BY created_at DESC`,
@@ -956,6 +1581,39 @@ export async function listPublicQuizzes(filters: {
   grade?: string;
   search?: string;
 }): Promise<PublicQuizSummary[]> {
+  if (isMemoryMode()) {
+    const subjectAliases = filters.subject
+      ? new Set(getSampleSubjectAliases(filters.subject).map((s) => s.toLowerCase()))
+      : null;
+    const gradeAliases = filters.grade
+      ? new Set(getSampleGradeAliases(filters.grade).map((g) => g.toLowerCase()))
+      : null;
+    const searchLower = filters.search?.toLowerCase();
+
+    return [...memStore.quizzes.values()]
+      .filter((entry) => {
+        if (!entry.isPublic) return false;
+        if (subjectAliases && !subjectAliases.has(entry.subject.toLowerCase())) return false;
+        if (gradeAliases && !gradeAliases.has(entry.grade.toLowerCase())) return false;
+        if (searchLower) {
+          const hay = `${entry.quiz.title} ${entry.subject} ${entry.grade}`.toLowerCase();
+          if (!hay.includes(searchLower)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 200)
+      .map((entry) => ({
+        id: entry.quiz.id,
+        title: entry.quiz.title,
+        subject: entry.subject,
+        grade: entry.grade,
+        totalQuestions: entry.quiz.questions.length,
+        recommendedMinutes: entry.quiz.recommendedMinutes,
+        attemptCount: entry.attemptCount,
+      }));
+  }
+
   const conditions = ['is_public = TRUE'];
   const params: string[] = [];
   if (filters.subject) {
@@ -994,6 +1652,12 @@ export async function listPublicQuizzes(filters: {
 }
 
 export async function getPublicQuiz(id: string): Promise<QuizSet | null> {
+  if (isMemoryMode()) {
+    const entry = memStore.quizzes.get(id);
+    if (!entry || (!entry.isPublic && !entry.isSample)) return null;
+    return quizFromMemoryEntry(entry);
+  }
+
   const [rows] = await getPool().execute<QuizRow[]>(
     `SELECT id, payload, subject, grade, is_public, is_sample, attempt_count
      FROM quizai_quizzes WHERE id = ? AND (is_public = TRUE OR is_sample = TRUE)`,
@@ -1003,6 +1667,31 @@ export async function getPublicQuiz(id: string): Promise<QuizSet | null> {
 }
 
 export async function insertSampleQuizzesIfEmpty(quizzes: QuizSet[]): Promise<number> {
+  if (isMemoryMode()) {
+    let inserted = 0;
+    for (const quiz of quizzes) {
+      if (memStore.quizzes.has(quiz.id)) continue;
+      const safeQuiz = sanitizeQuizSetDiagrams({
+        ...quiz,
+        isPublic: true,
+        isSample: true,
+      });
+      memStore.quizzes.set(safeQuiz.id, {
+        quiz: safeQuiz,
+        userId: null,
+        knowledgePackageId: null,
+        createdAt: safeQuiz.createdAt,
+        subject: safeQuiz.subject?.trim() || 'Khác',
+        grade: safeQuiz.grade?.trim() || 'Chưa phân loại',
+        isPublic: true,
+        isSample: true,
+        attemptCount: 0,
+      });
+      inserted += 1;
+    }
+    return inserted;
+  }
+
   const quizzesByPair = new Map<string, QuizSet[]>();
   for (const quiz of quizzes) {
     const pair = `${normalizeSampleSubject(quiz.subject || '')}\u0000${normalizeSampleGrade(quiz.grade || '')}`;
@@ -1060,6 +1749,36 @@ export async function listSampleQuizzes(
   subject: string,
   grade: string
 ): Promise<SampleQuizSummary[]> {
+  if (isMemoryMode()) {
+    const subjectAliases = new Set(getSampleSubjectAliases(subject).map((s) => s.toLowerCase()));
+    const gradeAliases = new Set(getSampleGradeAliases(grade).map((g) => g.toLowerCase()));
+    return [...memStore.quizzes.values()]
+      .filter(
+        (entry) =>
+          entry.isSample &&
+          subjectAliases.has(entry.subject.toLowerCase()) &&
+          gradeAliases.has(entry.grade.toLowerCase())
+      )
+      .sort((a, b) => a.quiz.id.localeCompare(b.quiz.id))
+      .slice(0, 5)
+      .map((entry) => {
+        const quiz = entry.quiz;
+        return {
+          id: quiz.id,
+          title: quiz.title,
+          subject: entry.subject,
+          grade: entry.grade,
+          totalQuestions: quiz.questions.length,
+          recommendedMinutes: quiz.recommendedMinutes,
+          attemptCount: entry.attemptCount,
+          isSample: entry.isSample,
+          comprehensionCount: quiz.questions.filter((q) => q.cognitiveLevel === 'comprehension').length,
+          applicationCount: quiz.questions.filter((q) => q.cognitiveLevel === 'application').length,
+          advancedApplicationCount: quiz.questions.filter((q) => q.cognitiveLevel === 'advancedApplication').length,
+        };
+      });
+  }
+
   const subjectAliases = getSampleSubjectAliases(subject);
   const gradeAliases = getSampleGradeAliases(grade);
   const [rows] = await getPool().execute<QuizRow[]>(
@@ -1100,6 +1819,36 @@ export async function listSampleQuizzes(
 }
 
 export async function getQuizPublicHistory(quizId: string): Promise<QuizHistoryResponse | null> {
+  if (isMemoryMode()) {
+    const entry = memStore.quizzes.get(quizId);
+    if (!entry || (!entry.isPublic && !entry.isSample)) return null;
+    const matching = memStore.examAttempts
+      .filter((a) => a.quizId === quizId)
+      .sort((a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt));
+    const averageScore =
+      matching.length > 0
+        ? matching.reduce((sum, a) => sum + a.score, 0) / matching.length
+        : null;
+    const attempts: QuizAttemptHistoryItem[] = matching.slice(0, 50).map((a) => ({
+      id: a.attemptId,
+      participant: a.userId
+        ? memStore.usersById.get(a.userId)?.user.displayName || 'Người dùng ẩn danh'
+        : 'Người dùng ẩn danh',
+      score: a.score,
+      correctCount: a.correctCount,
+      totalQuestions: a.totalQuestions,
+      durationSeconds: a.durationSeconds,
+      submittedAt: a.submittedAt,
+    }));
+    return {
+      quizId: entry.quiz.id,
+      quizTitle: entry.quiz.title,
+      attemptCount: entry.attemptCount,
+      averageScore,
+      attempts,
+    };
+  }
+
   const [quizRows] = await getPool().execute<QuizRow[]>(
     `SELECT id, payload, subject, grade, is_public, is_sample, attempt_count
      FROM quizai_quizzes
@@ -1236,3 +1985,559 @@ export async function getQuizSources(quizId: string, userId: string): Promise<{
     })),
   };
 }
+
+// ==========================================
+// GUEST MODE, RATE LIMIT, MERGE & ADMIN MODERATION
+// ==========================================
+
+export const GUEST_DAILY_GENERATION_LIMIT = 3;
+
+export interface GuestSessionInfo {
+  guestId: string;
+  createdAt: string;
+  lastActiveAt: string;
+  generatedCount: number;
+  dailyGeneratedCount: number;
+  dailyResetDate: string;
+  isBlocked: boolean;
+  mergedUserId: string | null;
+  userAgent: string;
+}
+
+export async function touchGuestSession(
+  guestId: string,
+  userAgent: string
+): Promise<GuestSessionInfo> {
+  const today = getTodayDateKey();
+  const nowIso = new Date().toISOString();
+
+  if (isMemoryMode()) {
+    const existing = memStore.guestSessions.get(guestId);
+    if (!existing) {
+      const created: MemoryGuestSessionRecord = {
+        guestId,
+        createdAt: nowIso,
+        lastActiveAt: nowIso,
+        generatedCount: 0,
+        dailyGeneratedCount: 0,
+        dailyResetDate: today,
+        isBlocked: false,
+        mergedUserId: null,
+        userAgent: userAgent.slice(0, 255),
+      };
+      memStore.guestSessions.set(guestId, created);
+      return { ...created };
+    }
+    if (existing.dailyResetDate !== today) {
+      existing.dailyGeneratedCount = 0;
+      existing.dailyResetDate = today;
+    }
+    existing.lastActiveAt = nowIso;
+    if (userAgent) existing.userAgent = userAgent.slice(0, 255);
+    return { ...existing };
+  }
+
+  await getPool().execute(
+    `INSERT INTO guest_sessions
+       (guest_id, created_at, last_active_at, generated_count, daily_generated_count, daily_reset_date, is_blocked, user_agent)
+     VALUES (?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 0, 0, ?, FALSE, ?)
+     ON DUPLICATE KEY UPDATE
+       daily_generated_count = IF(daily_reset_date = ?, daily_generated_count, 0),
+       daily_reset_date = ?,
+       last_active_at = UTC_TIMESTAMP(),
+       user_agent = IF(? <> '', ?, user_agent)`,
+    [
+      guestId,
+      today,
+      userAgent.slice(0, 255),
+      today,
+      today,
+      userAgent.slice(0, 255),
+      userAgent.slice(0, 255),
+    ]
+  );
+
+  const [rows] = await getPool().execute<RowDataPacket[]>(
+    `SELECT guest_id, created_at, last_active_at, generated_count,
+            daily_generated_count, daily_reset_date, is_blocked, merged_user_id, user_agent
+     FROM guest_sessions WHERE guest_id = ?`,
+    [guestId]
+  );
+  const row = rows[0];
+  return {
+    guestId: String(row.guest_id),
+    createdAt:
+      row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+    lastActiveAt:
+      row.last_active_at instanceof Date
+        ? row.last_active_at.toISOString()
+        : String(row.last_active_at),
+    generatedCount: Number(row.generated_count || 0),
+    dailyGeneratedCount: Number(row.daily_generated_count || 0),
+    dailyResetDate: String(row.daily_reset_date || today),
+    isBlocked: Boolean(row.is_blocked),
+    mergedUserId: row.merged_user_id ? String(row.merged_user_id) : null,
+    userAgent: String(row.user_agent || ''),
+  };
+}
+
+export async function incrementGuestGenerationCount(guestId: string): Promise<GuestSessionInfo> {
+  const today = getTodayDateKey();
+  const nowIso = new Date().toISOString();
+
+  if (isMemoryMode()) {
+    const existing =
+      memStore.guestSessions.get(guestId) ||
+      ({
+        guestId,
+        createdAt: nowIso,
+        lastActiveAt: nowIso,
+        generatedCount: 0,
+        dailyGeneratedCount: 0,
+        dailyResetDate: today,
+        isBlocked: false,
+        mergedUserId: null,
+        userAgent: '',
+      } as MemoryGuestSessionRecord);
+    if (existing.dailyResetDate !== today) {
+      existing.dailyGeneratedCount = 0;
+      existing.dailyResetDate = today;
+    }
+    existing.generatedCount += 1;
+    existing.dailyGeneratedCount += 1;
+    existing.lastActiveAt = nowIso;
+    memStore.guestSessions.set(guestId, existing);
+    return { ...existing };
+  }
+
+  await getPool().execute(
+    `INSERT INTO guest_sessions
+       (guest_id, created_at, last_active_at, generated_count, daily_generated_count, daily_reset_date, is_blocked, user_agent)
+     VALUES (?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), 1, 1, ?, FALSE, '')
+     ON DUPLICATE KEY UPDATE
+       generated_count = generated_count + 1,
+       daily_generated_count = IF(daily_reset_date = ?, daily_generated_count + 1, 1),
+       daily_reset_date = ?,
+       last_active_at = UTC_TIMESTAMP()`,
+    [guestId, today, today, today]
+  );
+
+  return touchGuestSession(guestId, '');
+}
+
+export async function saveGuestQuizDraft(quiz: QuizSet, guestId: string): Promise<QuizSet> {
+  const safeQuiz = sanitizeQuizSetDiagrams({ ...quiz, isPublic: false });
+  if (isMemoryMode()) {
+    const existing = memStore.quizzes.get(safeQuiz.id);
+    if (existing && existing.userId) return safeQuiz;
+    memStore.quizzes.set(safeQuiz.id, {
+      quiz: safeQuiz,
+      userId: null,
+      guestId,
+      knowledgePackageId: safeQuiz.knowledgePackageId || null,
+      createdAt: safeQuiz.createdAt,
+      subject: safeQuiz.subject?.trim() || 'Khác',
+      grade: safeQuiz.grade?.trim() || 'Chưa phân loại',
+      isPublic: false,
+      isSample: false,
+      attemptCount: existing?.attemptCount ?? 0,
+    });
+    return safeQuiz;
+  }
+
+  await getPool().execute(
+    `INSERT INTO quizai_quizzes
+       (id, user_id, guest_id, knowledge_package_id, created_at, payload, subject, grade, is_public, is_sample, attempt_count)
+     VALUES (?, NULL, ?, ?, ?, ?, ?, ?, FALSE, FALSE, 0)
+     ON DUPLICATE KEY UPDATE
+       payload = IF(user_id IS NULL, VALUES(payload), payload),
+       guest_id = IF(user_id IS NULL, VALUES(guest_id), guest_id)`,
+    [
+      safeQuiz.id,
+      guestId,
+      safeQuiz.knowledgePackageId || null,
+      safeQuiz.createdAt,
+      JSON.stringify(safeQuiz),
+      safeQuiz.subject?.trim() || 'Khác',
+      safeQuiz.grade?.trim() || 'Chưa phân loại',
+    ]
+  );
+  return safeQuiz;
+}
+
+export async function saveGuestAttemptDraft(
+  guestId: string,
+  record: QuizAttemptRecord
+): Promise<QuizAttemptRecord> {
+  const safeRecord: QuizAttemptRecord = {
+    ...record,
+    quizSet: sanitizeQuizSetDiagrams(record.quizSet),
+  };
+
+  if (isMemoryMode()) {
+    const existing = memStore.attempts.get(safeRecord.attempt.id);
+    if (existing && existing.userId) return existing.record;
+    memStore.attempts.set(safeRecord.attempt.id, {
+      userId: null,
+      guestId,
+      record: safeRecord,
+      createdAt: safeRecord.attempt.completedAt,
+    });
+    return safeRecord;
+  }
+
+  await getPool().execute(
+    `INSERT INTO quizai_attempts
+       (id, user_id, guest_id, quiz_id, attempt_type, source_attempt_id, attempt_payload, quiz_payload, created_at)
+     VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE
+       attempt_payload = IF(user_id IS NULL, VALUES(attempt_payload), attempt_payload),
+       quiz_payload = IF(user_id IS NULL, VALUES(quiz_payload), quiz_payload)`,
+    [
+      safeRecord.attempt.id,
+      guestId,
+      safeRecord.quizSet.id,
+      safeRecord.attemptType,
+      safeRecord.sourceAttemptId || null,
+      JSON.stringify(safeRecord.attempt),
+      JSON.stringify(safeRecord.quizSet),
+      safeRecord.attempt.completedAt,
+    ]
+  );
+  return safeRecord;
+}
+
+export async function mergeGuestDataToUser(
+  guestId: string,
+  userId: string
+): Promise<{ mergedQuizzes: number; mergedAttempts: number }> {
+  if (!guestId || !userId) {
+    return { mergedQuizzes: 0, mergedAttempts: 0 };
+  }
+
+  if (isMemoryMode()) {
+    let mergedQuizzes = 0;
+    let mergedAttempts = 0;
+
+    for (const q of memStore.quizzes.values()) {
+      if (q.userId === null && q.guestId === guestId) {
+        q.userId = userId;
+        q.guestId = null;
+        mergedQuizzes += 1;
+      }
+    }
+
+    for (const a of memStore.attempts.values()) {
+      if (a.userId === null && a.guestId === guestId) {
+        a.userId = userId;
+        a.guestId = null;
+        mergedAttempts += 1;
+      }
+    }
+
+    for (const examAttempt of memStore.examAttempts) {
+      if (
+        examAttempt.userId === null &&
+        (examAttempt.guestId === guestId || examAttempt.visitorId === guestId)
+      ) {
+        examAttempt.userId = userId;
+        examAttempt.guestId = null;
+        if (!memStore.attempts.has(examAttempt.attemptId)) {
+          memStore.attempts.set(examAttempt.attemptId, {
+            userId,
+            guestId: null,
+            createdAt: examAttempt.submittedAt,
+            record: {
+              attempt: examAttempt.attempt,
+              quizSet: examAttempt.quizSet,
+              attemptType: 'quiz',
+            },
+          });
+          mergedAttempts += 1;
+        }
+      }
+    }
+
+    const guestRecord = memStore.guestSessions.get(guestId);
+    if (guestRecord) {
+      guestRecord.mergedUserId = userId;
+    }
+
+    return { mergedQuizzes, mergedAttempts };
+  }
+
+  return withTransaction(async (connection) => {
+    const [quizRes] = await connection.execute<ResultSetHeader>(
+      `UPDATE quizai_quizzes
+       SET user_id = ?, guest_id = NULL
+       WHERE guest_id = ? AND user_id IS NULL`,
+      [userId, guestId]
+    );
+
+    const [attemptRes] = await connection.execute<ResultSetHeader>(
+      `UPDATE quizai_attempts
+       SET user_id = ?, guest_id = NULL
+       WHERE guest_id = ? AND user_id IS NULL`,
+      [userId, guestId]
+    );
+
+    const [publicExamRows] = await connection.execute<RowDataPacket[]>(
+      `SELECT attempt_id, quiz_id, submitted_at, attempt_payload, quiz_payload
+       FROM quizai_exam_attempts
+       WHERE user_id IS NULL AND (guest_id = ? OR visitor_id = ?)`,
+      [guestId, guestId]
+    );
+
+    let extraAttempts = 0;
+    for (const row of publicExamRows) {
+      const [inserted] = await connection.execute<ResultSetHeader>(
+        `INSERT IGNORE INTO quizai_attempts
+           (id, user_id, guest_id, quiz_id, attempt_type, source_attempt_id, attempt_payload, quiz_payload, created_at)
+         VALUES (?, ?, NULL, ?, 'quiz', NULL, ?, ?, ?)`,
+        [
+          String(row.attempt_id),
+          userId,
+          String(row.quiz_id),
+          String(row.attempt_payload),
+          String(row.quiz_payload),
+          row.submitted_at instanceof Date
+            ? row.submitted_at.toISOString()
+            : String(row.submitted_at),
+        ]
+      );
+      extraAttempts += inserted.affectedRows;
+    }
+
+    await connection.execute(
+      `UPDATE quizai_exam_attempts
+       SET user_id = ?, guest_id = NULL
+       WHERE user_id IS NULL AND (guest_id = ? OR visitor_id = ?)`,
+      [userId, guestId, guestId]
+    );
+
+    await connection.execute(
+      `UPDATE guest_sessions SET merged_user_id = ? WHERE guest_id = ?`,
+      [userId, guestId]
+    );
+
+    return {
+      mergedQuizzes: quizRes.affectedRows,
+      mergedAttempts: attemptRes.affectedRows + extraAttempts,
+    };
+  });
+}
+
+export async function saveDraftQuestionsFromQuiz(params: {
+  quizId?: string | null;
+  quizTitle: string;
+  subject: string;
+  grade: string;
+  questions: Question[];
+  creatorType: 'user' | 'guest';
+  creatorId: string;
+}): Promise<void> {
+  if (!params.questions.length) return;
+  const nowIso = new Date().toISOString();
+
+  if (isMemoryMode()) {
+    for (const q of params.questions) {
+      const id = `draft-${q.id}-${Date.now().toString(36).slice(-4)}`;
+      if (memStore.draftQuestions.has(id)) continue;
+      memStore.draftQuestions.set(id, {
+        id,
+        quizId: params.quizId || null,
+        quizTitle: params.quizTitle,
+        subject: params.subject || 'Khác',
+        grade: params.grade || 'Chưa phân loại',
+        chapter: q.source?.chapter || q.topic || '',
+        difficulty: q.difficulty || 'medium',
+        status: 'draft',
+        creatorType: params.creatorType,
+        creatorId: params.creatorId,
+        question: q,
+        createdAt: nowIso,
+        approvedAt: null,
+      });
+    }
+    return;
+  }
+
+  await withTransaction(async (connection) => {
+    for (const q of params.questions) {
+      const id = `draft-${q.id}-${Date.now().toString(36).slice(-4)}`;
+      await connection.execute(
+        `INSERT IGNORE INTO quizai_draft_questions
+           (id, quiz_id, quiz_title, subject, grade, chapter, difficulty, status, creator_type, creator_id, question_payload, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?)`,
+        [
+          id,
+          params.quizId || null,
+          params.quizTitle.slice(0, 255),
+          (params.subject || 'Khác').slice(0, 100),
+          (params.grade || 'Chưa phân loại').slice(0, 50),
+          (q.source?.chapter || q.topic || '').slice(0, 255),
+          q.difficulty || 'medium',
+          params.creatorType,
+          params.creatorId.slice(0, 191),
+          JSON.stringify(q),
+          nowIso,
+        ]
+      );
+    }
+  });
+}
+
+export async function listAdminGuests(): Promise<AdminGuestStats[]> {
+  const today = getTodayDateKey();
+
+  if (isMemoryMode()) {
+    return [...memStore.guestSessions.values()]
+      .sort((a, b) => Date.parse(b.lastActiveAt) - Date.parse(a.lastActiveAt))
+      .map((g) => ({
+        guestId: g.guestId,
+        createdAt: g.createdAt,
+        lastActiveAt: g.lastActiveAt,
+        generatedCount: g.generatedCount,
+        dailyGeneratedCount: g.dailyResetDate === today ? g.dailyGeneratedCount : 0,
+        isBlocked: g.isBlocked,
+        mergedUserId: g.mergedUserId,
+        userAgent: g.userAgent,
+      }));
+  }
+
+  const [rows] = await getPool().query<RowDataPacket[]>(
+    `SELECT guest_id, created_at, last_active_at, generated_count,
+            CASE WHEN daily_reset_date = ? THEN daily_generated_count ELSE 0 END AS today_count,
+            is_blocked, merged_user_id, user_agent
+     FROM guest_sessions
+     ORDER BY last_active_at DESC
+     LIMIT 300`,
+    [today]
+  );
+
+  return rows.map((row) => ({
+    guestId: String(row.guest_id),
+    createdAt:
+      row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+    lastActiveAt:
+      row.last_active_at instanceof Date
+        ? row.last_active_at.toISOString()
+        : String(row.last_active_at),
+    generatedCount: Number(row.generated_count || 0),
+    dailyGeneratedCount: Number(row.today_count || 0),
+    isBlocked: Boolean(row.is_blocked),
+    mergedUserId: row.merged_user_id ? String(row.merged_user_id) : null,
+    userAgent: String(row.user_agent || ''),
+  }));
+}
+
+export async function setGuestBlocked(guestId: string, isBlocked: boolean): Promise<boolean> {
+  if (isMemoryMode()) {
+    const existing = memStore.guestSessions.get(guestId);
+    if (!existing) return false;
+    existing.isBlocked = isBlocked;
+    return true;
+  }
+
+  const [result] = await getPool().execute<ResultSetHeader>(
+    'UPDATE guest_sessions SET is_blocked = ? WHERE guest_id = ?',
+    [isBlocked, guestId]
+  );
+  return result.affectedRows > 0;
+}
+
+export async function listAdminDraftQuestions(
+  statusFilter: 'draft' | 'approved' | 'all' = 'all'
+): Promise<AdminDraftQuestion[]> {
+  if (isMemoryMode()) {
+    return [...memStore.draftQuestions.values()]
+      .filter((item) => statusFilter === 'all' || item.status === statusFilter)
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+      .slice(0, 300)
+      .map((item) => ({ ...item }));
+  }
+
+  const where = statusFilter === 'all' ? '' : 'WHERE status = ?';
+  const params = statusFilter === 'all' ? [] : [statusFilter];
+  const [rows] = await getPool().execute<RowDataPacket[]>(
+    `SELECT id, quiz_id, quiz_title, subject, grade, chapter, difficulty, status,
+            creator_type, creator_id, question_payload, created_at, approved_at
+     FROM quizai_draft_questions
+     ${where}
+     ORDER BY created_at DESC
+     LIMIT 300`,
+    params
+  );
+
+  return rows.map((row) => ({
+    id: String(row.id),
+    quizId: row.quiz_id ? String(row.quiz_id) : null,
+    quizTitle: String(row.quiz_title),
+    subject: String(row.subject),
+    grade: String(row.grade),
+    chapter: String(row.chapter || ''),
+    difficulty:
+      row.difficulty === 'easy' || row.difficulty === 'hard' ? row.difficulty : 'medium',
+    status: row.status === 'approved' ? 'approved' : 'draft',
+    creatorType: row.creator_type === 'user' ? 'user' : 'guest',
+    creatorId: String(row.creator_id),
+    question: JSON.parse(String(row.question_payload)) as Question,
+    createdAt: String(row.created_at),
+    approvedAt: row.approved_at ? String(row.approved_at) : null,
+  }));
+}
+
+export async function approveDraftQuestion(id: string): Promise<boolean> {
+  const nowIso = new Date().toISOString();
+
+  if (isMemoryMode()) {
+    const item = memStore.draftQuestions.get(id);
+    if (!item) return false;
+    item.status = 'approved';
+    item.approvedAt = nowIso;
+
+    // Publish a public bank entry or mark its source quiz public so approved questions join the public catalog
+    if (item.quizId) {
+      const quizEntry = memStore.quizzes.get(item.quizId);
+      if (quizEntry) {
+        quizEntry.isPublic = true;
+        quizEntry.quiz = { ...quizEntry.quiz, isPublic: true };
+      }
+    }
+    return true;
+  }
+
+  return withTransaction(async (connection) => {
+    const [rows] = await connection.execute<RowDataPacket[]>(
+      'SELECT quiz_id FROM quizai_draft_questions WHERE id = ? FOR UPDATE',
+      [id]
+    );
+    if (!rows.length) return false;
+
+    await connection.execute(
+      `UPDATE quizai_draft_questions SET status = 'approved', approved_at = ? WHERE id = ?`,
+      [nowIso, id]
+    );
+
+    const quizId = rows[0].quiz_id ? String(rows[0].quiz_id) : null;
+    if (quizId) {
+      await connection.execute('UPDATE quizai_quizzes SET is_public = TRUE WHERE id = ?', [
+        quizId,
+      ]);
+    }
+    return true;
+  });
+}
+
+export async function deleteDraftQuestion(id: string): Promise<boolean> {
+  if (isMemoryMode()) {
+    return memStore.draftQuestions.delete(id);
+  }
+
+  const [result] = await getPool().execute<ResultSetHeader>(
+    'DELETE FROM quizai_draft_questions WHERE id = ?',
+    [id]
+  );
+  return result.affectedRows > 0;
+}
+

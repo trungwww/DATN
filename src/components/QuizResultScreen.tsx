@@ -11,6 +11,8 @@ interface QuizResultScreenProps {
   isReviewMode?: boolean;
   saveError?: string | null;
   onRetrySave?: () => void;
+  isGuest?: boolean;
+  onRequestSaveLogin?: () => void;
 }
 
 export const QuizResultScreen: React.FC<QuizResultScreenProps> = ({
@@ -22,6 +24,8 @@ export const QuizResultScreen: React.FC<QuizResultScreenProps> = ({
   isReviewMode = false,
   saveError,
   onRetrySave,
+  isGuest = false,
+  onRequestSaveLogin,
 }) => {
   const formatTime = (secs: number) => {
     const m = Math.floor(secs / 60);
@@ -238,20 +242,32 @@ export const QuizResultScreen: React.FC<QuizResultScreenProps> = ({
       </div>
 
       {/* Main Action Bar */}
-      <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+      <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-3 pt-2">
         <button
           onClick={onViewDetailedReview}
           id="btn-view-detailed-review"
-          className="w-full sm:w-auto px-8 py-3.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white font-bold text-sm shadow-md shadow-indigo-500/20 transition-all flex items-center justify-center gap-2"
+          className="w-full sm:w-auto px-8 py-3.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white font-bold text-sm shadow-md shadow-indigo-500/20 transition-all flex items-center justify-center gap-2 cursor-pointer"
         >
           <span className="material-symbols-outlined text-[20px]">fact_check</span>
           <span>Xem đáp án & lời giải chi tiết</span>
         </button>
 
+        {isGuest && onRequestSaveLogin && (
+          <button
+            type="button"
+            onClick={onRequestSaveLogin}
+            id="btn-guest-save-result"
+            className="w-full sm:w-auto px-6 py-3.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold text-sm shadow-2xs transition-all flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[18px] text-amber-700">lock</span>
+            <span>Lưu kết quả</span>
+          </button>
+        )}
+
         <button
           onClick={onRetakeQuiz}
           id="btn-retake-quiz"
-          className="w-full sm:w-auto px-6 py-3.5 rounded-xl border border-slate-200 hover:border-indigo-300 bg-white hover:bg-indigo-50/50 font-semibold text-sm text-slate-900 transition-all flex items-center justify-center gap-2"
+          className="w-full sm:w-auto px-6 py-3.5 rounded-xl border border-slate-200 hover:border-indigo-300 bg-white hover:bg-indigo-50/50 font-semibold text-sm text-slate-900 transition-all flex items-center justify-center gap-2 cursor-pointer"
         >
           <span className="material-symbols-outlined text-[18px]">refresh</span>
           <span>{isReviewMode ? 'Ôn tập lại' : 'Làm lại đề thi'}</span>
@@ -260,7 +276,7 @@ export const QuizResultScreen: React.FC<QuizResultScreenProps> = ({
         <button
           onClick={onBackToHome}
           id="btn-result-back-home"
-          className="w-full sm:w-auto px-6 py-3.5 rounded-xl border border-[#e2e4e8] hover:bg-[#f7f9fb] font-semibold text-sm text-[#464555] transition-all flex items-center justify-center gap-2"
+          className="w-full sm:w-auto px-6 py-3.5 rounded-xl border border-[#e2e4e8] hover:bg-[#f7f9fb] font-semibold text-sm text-[#464555] transition-all flex items-center justify-center gap-2 cursor-pointer"
         >
           <span className="material-symbols-outlined text-[18px]">home</span>
           <span>{isReviewMode ? 'Quay về lịch sử điểm' : 'Trang chủ'}</span>

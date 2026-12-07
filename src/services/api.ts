@@ -15,13 +15,44 @@ import {
   PipelineStepEvent,
   AccountUser,
   AdminAttemptStats,
+  AdminDraftQuestion,
+  AdminGuestStats,
   AdminOverview,
   AdminQuizStats,
   AdminUserStats,
+  GuestSessionStatus,
   PublicQuizSummary,
   QuizHistoryResponse,
   SampleQuizSummary,
+  GdptGenerateResponse,
 } from '../types';
+
+const GUEST_TOKEN_STORAGE_KEY = 'quizai_guest_token';
+
+export function getOrCreateGuestToken(): string | null {
+  try {
+    const existing = window.localStorage.getItem(GUEST_TOKEN_STORAGE_KEY);
+    if (existing && /^[A-Za-z0-9-]{8,64}$/.test(existing)) {
+      return existing;
+    }
+    const legacy = window.localStorage.getItem('quizai_visitor_id');
+    const token =
+      legacy && /^[A-Za-z0-9-]{8,64}$/.test(legacy)
+        ? legacy
+        : typeof window.crypto?.randomUUID === 'function'
+          ? window.crypto.randomUUID()
+          : `guest-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    window.localStorage.setItem(GUEST_TOKEN_STORAGE_KEY, token);
+    return token;
+  } catch {
+    return null;
+  }
+}
+
+function getGuestHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const token = getOrCreateGuestToken();
+  return token ? { ...extra, 'X-Guest-Token': token } : { ...extra };
+}
 
 async function readApiError(res: Response, fallback: string): Promise<string> {
   const errorData: unknown = await res.json().catch(() => null);
@@ -51,27 +82,74 @@ export async function getCurrentUserApi(): Promise<AccountUser | null> {
 async function submitAuthApi(
   endpoint: '/api/auth/login' | '/api/auth/register',
   body: { email: string; password: string; displayName?: string }
-): Promise<AccountUser> {
+): Promise<{ user: AccountUser; merged?: { mergedQuizzes: number; mergedAttempts: number } }> {
+  const guestToken = getOrCreateGuestToken();
   const res = await fetch(endpoint, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    headers: getGuestHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ ...body, guestToken }),
   });
   if (!res.ok) throw new Error(await readApiError(res, 'Không thể đăng nhập.'));
-  const data = (await res.json()) as { user: AccountUser };
+  return (await res.json()) as {
+    user: AccountUser;
+    merged?: { mergedQuizzes: number; mergedAttempts: number };
+  };
+}
+
+export async function loginAccountApi(email: string, password: string): Promise<AccountUser> {
+  const data = await submitAuthApi('/api/auth/login', { email, password });
   return data.user;
 }
 
-export function loginAccountApi(email: string, password: string): Promise<AccountUser> {
-  return submitAuthApi('/api/auth/login', { email, password });
-}
-
-export function registerAccountApi(
+export async function registerAccountApi(
   email: string,
   password: string,
   displayName: string
 ): Promise<AccountUser> {
-  return submitAuthApi('/api/auth/register', { email, password, displayName });
+  const data = await submitAuthApi('/api/auth/register', { email, password, displayName });
+  return data.user;
+}
+
+export async function getGuestStatusApi(): Promise<GuestSessionStatus> {
+  const res = await fetch('/api/guest/status', {
+    headers: getGuestHeaders(),
+  });
+  if (!res.ok) throw new Error(await readApiError(res, 'Không thể kiểm tra trạng thái dùng thử.'));
+  const data = (await res.json()) as GuestSessionStatus;
+  if (data.guestId) {
+    try {
+      window.localStorage.setItem(GUEST_TOKEN_STORAGE_KEY, data.guestId);
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return data;
+}
+
+export async function saveGuestQuizDraftApi(quizSet: QuizSet): Promise<QuizSet> {
+  const res = await fetch('/api/guest/quizzes', {
+    method: 'POST',
+    headers: getGuestHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ quizSet }),
+  });
+  if (!res.ok) throw new Error(await readApiError(res, 'Không thể lưu tạm bộ đề.'));
+  const data = (await res.json()) as { quizSet: QuizSet };
+  return data.quizSet;
+}
+
+export async function saveGuestAttemptDraftApi(params: {
+  attempt: QuizAttempt;
+  quizSet: QuizSet;
+  attemptType: 'quiz' | 'review';
+}): Promise<QuizAttemptRecord> {
+  const res = await fetch('/api/guest/attempts', {
+    method: 'POST',
+    headers: getGuestHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(params),
+  });
+  if (!res.ok) throw new Error(await readApiError(res, 'Không thể lưu tạm kết quả làm bài.'));
+  const data = (await res.json()) as { record: QuizAttemptRecord };
+  return data.record;
 }
 
 export async function logoutAccountApi(): Promise<void> {
@@ -221,6 +299,45 @@ export async function deleteQuizApi(id: string): Promise<void> {
   if (!res.ok) throw new Error(await readApiError(res, 'Không thể xóa đề thi.'));
 }
 
+export async function listAdminGuestsApi(): Promise<AdminGuestStats[]> {
+  const res = await fetch('/api/admin/guests');
+  if (!res.ok) throw new Error(await readApiError(res, 'Không thể tải danh sách khách.'));
+  const data = (await res.json()) as { guests: AdminGuestStats[] };
+  return data.guests;
+}
+
+export async function setGuestBlockedApi(guestId: string, isBlocked: boolean): Promise<void> {
+  const res = await fetch(`/api/admin/guests/${encodeURIComponent(guestId)}/block`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ isBlocked }),
+  });
+  if (!res.ok) throw new Error(await readApiError(res, 'Không thể cập nhật trạng thái khách.'));
+}
+
+export async function listAdminDraftQuestionsApi(
+  status: 'draft' | 'approved' | 'all' = 'all'
+): Promise<AdminDraftQuestion[]> {
+  const res = await fetch(`/api/admin/draft-questions?status=${encodeURIComponent(status)}`);
+  if (!res.ok) throw new Error(await readApiError(res, 'Không thể tải câu hỏi chờ duyệt.'));
+  const data = (await res.json()) as { questions: AdminDraftQuestion[] };
+  return data.questions;
+}
+
+export async function approveDraftQuestionApi(id: string): Promise<void> {
+  const res = await fetch(`/api/admin/draft-questions/${encodeURIComponent(id)}/approve`, {
+    method: 'POST',
+  });
+  if (!res.ok) throw new Error(await readApiError(res, 'Không thể duyệt câu hỏi.'));
+}
+
+export async function deleteDraftQuestionApi(id: string): Promise<void> {
+  const res = await fetch(`/api/admin/draft-questions/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) throw new Error(await readApiError(res, 'Không thể xóa câu hỏi.'));
+}
+
 /**
  * Extracts clean Vietnamese text safely from DOCX, PDF, or TXT file via backend
  */
@@ -318,7 +435,7 @@ export async function generateExamApi(params: {
 }> {
   const res = await fetch('/api/quizzes/generate', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getGuestHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(params),
   });
 
@@ -459,21 +576,50 @@ async function consumeSsePost<T>(
 ): Promise<T> {
   const res = await fetch(url, {
     method: 'POST',
-    headers: {
+    headers: getGuestHeaders({
       'Content-Type': 'application/json',
       Accept: 'text/event-stream',
-    },
+    }),
     body: JSON.stringify({ ...payload, stream: true }),
   });
 
-  const contentType = res.headers.get('content-type') || '';
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
   if (!res.ok) {
-    const errData = await res.json().catch(() => ({}));
-    throw new Error(errData.error || `Máy chủ trả về mã lỗi ${res.status}`);
+    if (contentType.includes('application/json')) {
+      const errData = await res.json().catch(() => null);
+      const message =
+        errData && typeof errData.error === 'string'
+          ? errData.error
+          : `Máy chủ phản hồi mã lỗi ${res.status}`;
+      console.error(`[API Error ${res.status}]`, errData);
+      throw new Error(message);
+    }
+    const rawErrorText = await res.text().catch(() => '');
+    console.error(`[API Error ${res.status}] Non-JSON response:\n`, rawErrorText);
+    const friendlyByStatus: Record<number, string> = {
+      403: `Lỗi xác thực hoặc API Key không hợp lệ (HTTP 403).`,
+      404: `Không tìm thấy API endpoint ${url} (HTTP 404).`,
+      504: `Yêu cầu xử lý quá lâu (Timeout 504). Hãy chọn chủ đề nhỏ hơn.`,
+    };
+    throw new Error(
+      friendlyByStatus[res.status] || `Lỗi Server: HTTP ${res.status}`
+    );
+  }
+
+  if (!contentType.includes('text/event-stream') && !contentType.includes('application/json')) {
+    const rawText = await res.text().catch(() => '');
+    console.error(`[API Invalid Content-Type] ${contentType}\n`, rawText);
+    throw new Error('Server trả về HTML, không phải JSON hoặc luồng dữ liệu hợp lệ.');
   }
 
   if (!contentType.includes('text/event-stream') || !res.body) {
-    return (await res.json()) as T;
+    const rawJsonText = await res.text();
+    const cleaned = rawJsonText
+      .trim()
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+    return JSON.parse(cleaned) as T;
   }
 
   const reader = res.body.getReader();
@@ -529,7 +675,7 @@ export async function parseAiRequestApi(params: {
 }): Promise<ParsedQuizRequest> {
   const res = await fetch('/api/ai/parse-request', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getGuestHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ ...params, needsWebResearch: false }),
   });
 
@@ -587,4 +733,21 @@ export async function listSavedQuizzesApi(): Promise<QuizSet[]> {
   if (!res.ok) return [];
   const data = await res.json().catch(() => ({ quizzes: [] }));
   return Array.isArray(data.quizzes) ? data.quizzes : [];
+}
+
+export async function generateGdptQuestionsStreamApi(
+  params: {
+    subject: string;
+    grade: string;
+    mode: 'single' | 'batch';
+    chapters: string[];
+    questionsPerChapter: number;
+  },
+  onProgress?: (event: PipelineStepEvent) => void
+): Promise<GdptGenerateResponse> {
+  return consumeSsePost<GdptGenerateResponse>(
+    '/api/ai/gdpt-generate',
+    params,
+    onProgress
+  );
 }

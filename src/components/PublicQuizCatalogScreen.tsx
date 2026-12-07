@@ -6,11 +6,13 @@ import { getSubjectAccentClass, getSubjectBadgeClasses } from '../utils/subjectC
 
 interface PublicQuizCatalogScreenProps {
   onStartQuiz: (quizId: string) => void;
+  onCreateQuiz?: () => void;
   onLogin?: () => void;
 }
 
 export const PublicQuizCatalogScreen: React.FC<PublicQuizCatalogScreenProps> = ({
   onStartQuiz,
+  onCreateQuiz,
   onLogin,
 }) => {
   const [subject, setSubject] = useState('');
@@ -53,18 +55,29 @@ export const PublicQuizCatalogScreen: React.FC<PublicQuizCatalogScreenProps> = (
             Kho đề thi công khai
           </h1>
           <p className="mt-2 text-sm text-slate-600">
-            Chọn đề và làm bài ngay, không cần đăng nhập.
+            Không cần đăng nhập vẫn có thể làm bài thử. Chọn đề hoặc tự tạo đề AI mới ngay.
           </p>
         </div>
-        {onLogin && (
-          <button
-            type="button"
-            onClick={onLogin}
-            className="rounded-xl border border-indigo-200 bg-white px-4 py-2.5 text-sm font-bold text-indigo-700 shadow-sm transition hover:bg-indigo-50"
-          >
-            Đăng nhập để tạo đề
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2.5">
+          {onCreateQuiz && (
+            <button
+              type="button"
+              onClick={onCreateQuiz}
+              className="rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:from-indigo-700 hover:to-violet-700 cursor-pointer"
+            >
+              Tạo đề ngay
+            </button>
+          )}
+          {onLogin && (
+            <button
+              type="button"
+              onClick={onLogin}
+              className="rounded-xl border border-indigo-200 bg-white px-4 py-2.5 text-sm font-bold text-indigo-700 shadow-sm transition hover:bg-indigo-50 cursor-pointer"
+            >
+              Đăng nhập để lưu hồ sơ
+            </button>
+          )}
+        </div>
       </header>
 
       <div className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-3">

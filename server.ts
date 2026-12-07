@@ -36,6 +36,7 @@ import {
   updateKnowledgePackageFromUserEdit,
 } from './server/aiText/knowledgeBuilder';
 import { generateAndValidateWithRepair } from './server/aiText/questionValidatorRepair';
+import { generateGdptQuestions } from './server/gdptGenerator';
 import {
   getKnowledgePackage,
   createAccountWithSession,
@@ -66,7 +67,28 @@ import {
   deleteQuiz,
   trackVisitor,
   updateLastLogin,
+  GUEST_DAILY_GENERATION_LIMIT,
+  touchGuestSession,
+  incrementGuestGenerationCount,
+  saveGuestQuizDraft,
+  saveGuestAttemptDraft,
+  mergeGuestDataToUser,
+  saveDraftQuestionsFromQuiz,
+  listAdminGuests,
+  setGuestBlocked,
+  listAdminDraftQuestions,
+  approveDraftQuestion,
+  deleteDraftQuestion,
 } from './server/storage';
+import {
+  ActorRequest,
+  applyAdminAllowlistRole,
+  attachActorMiddleware,
+  enforceGuestGenerationQuota,
+  getGuestTokenFromRequest,
+  isHttpsRequest,
+  resolveRequestActor,
+} from './server/guestMiddleware';
 import {
   AccountUser,
   QuizAttempt,
@@ -93,7 +115,9 @@ function getSessionToken(req: express.Request): string | null {
 
 async function getRequestUser(req: express.Request): Promise<AccountUser | null> {
   const token = getSessionToken(req);
-  return token ? getAccountForSession(hashSessionToken(token)) : null;
+  if (!token) return null;
+  const user = await getAccountForSession(hashSessionToken(token));
+  return user ? applyAdminAllowlistRole(user) : null;
 }
 
 async function requireAdmin(req: express.Request, res: express.Response): Promise<boolean> {
@@ -111,19 +135,23 @@ async function requireAdmin(req: express.Request, res: express.Response): Promis
   }
 }
 
-function setSessionCookie(res: express.Response, token: string): void {
-  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
-  res.setHeader(
+function setSessionCookie(req: express.Request, res: express.Response, token: string): void {
+  const cookieAttrs = isHttpsRequest(req)
+    ? '; SameSite=None; Secure; Partitioned'
+    : '; SameSite=Lax';
+  res.append(
     'Set-Cookie',
-    `quizai_session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_MAX_AGE_SECONDS}${secure}`
+    `quizai_session=${token}; HttpOnly${cookieAttrs}; Path=/; Max-Age=${SESSION_MAX_AGE_SECONDS}`
   );
 }
 
-function clearSessionCookie(res: express.Response): void {
-  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
-  res.setHeader(
+function clearSessionCookie(req: express.Request, res: express.Response): void {
+  const cookieAttrs = isHttpsRequest(req)
+    ? '; SameSite=None; Secure; Partitioned'
+    : '; SameSite=Lax';
+  res.append(
     'Set-Cookie',
-    `quizai_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure}`
+    `quizai_session=; HttpOnly${cookieAttrs}; Path=/; Max-Age=0`
   );
 }
 
@@ -208,9 +236,33 @@ function isQuizSetPayload(value: unknown): value is QuizSet {
   });
 }
 
+function resolveServerPort(): number {
+  for (let i = 0; i < process.argv.length; i++) {
+    const arg = process.argv[i];
+    if (arg === '--port' && process.argv[i + 1]) {
+      const parsed = Number(process.argv[i + 1]);
+      if (Number.isInteger(parsed) && parsed > 0 && parsed <= 65535) return parsed;
+    } else if (arg.startsWith('--port=')) {
+      const parsed = Number(arg.slice('--port='.length));
+      if (Number.isInteger(parsed) && parsed > 0 && parsed <= 65535) return parsed;
+    }
+  }
+  const envPort = Number(process.env.PORT);
+  const nginxPort = Number(process.env.NGINX_PORT);
+  if (
+    Number.isInteger(envPort) &&
+    envPort > 0 &&
+    envPort <= 65535 &&
+    envPort !== nginxPort
+  ) {
+    return envPort;
+  }
+  return Number(process.env.DEFAULT_APP_PORT) || 3000;
+}
+
 async function startServer() {
   const app = express();
-  const PORT = Number(process.env.PORT) || 3000;
+  const PORT = resolveServerPort();
 
   await initializeStorage();
   await seedSampleQuizzes();
@@ -240,11 +292,100 @@ async function startServer() {
       return;
     }
     try {
-      await trackVisitor(body.visitorId, req.get('user-agent') || '');
+      const ua = req.get('user-agent') || '';
+      await trackVisitor(body.visitorId, ua);
+      const guestToken = getGuestTokenFromRequest(req) || body.visitorId;
+      await touchGuestSession(guestToken, ua);
       res.status(204).end();
     } catch (error) {
       console.error('[QuizAI][analytics-track-visit] Error:', error);
       res.status(500).json({ error: 'Không thể ghi nhận lượt truy cập.' });
+    }
+  });
+
+  app.get('/api/guest/status', async (req, res) => {
+    try {
+      res.set('Cache-Control', 'no-store');
+      const actor = await resolveRequestActor(req, res);
+      if (actor.type === 'user') {
+        res.json({
+          actorType: 'user',
+          guestId: actor.guestId,
+          dailyUsed: 0,
+          dailyLimit: 999999,
+          remainingToday: 999999,
+          isBlocked: false,
+        });
+        return;
+      }
+      const dailyUsed = actor.sessionInfo.dailyGeneratedCount;
+      res.json({
+        actorType: 'guest',
+        guestId: actor.guestId,
+        dailyUsed,
+        dailyLimit: GUEST_DAILY_GENERATION_LIMIT,
+        remainingToday: Math.max(0, GUEST_DAILY_GENERATION_LIMIT - dailyUsed),
+        isBlocked: actor.sessionInfo.isBlocked,
+      });
+    } catch (error) {
+      console.error('[QuizAI][guest-status] Error:', error);
+      res.status(500).json({ error: 'Không thể kiểm tra trạng thái khách.' });
+    }
+  });
+
+  app.post('/api/guest/quizzes', attachActorMiddleware, async (req: ActorRequest, res) => {
+    try {
+      const actor = req.actor!;
+      const body: unknown = req.body;
+      if (!isObjectRecord(body) || !isQuizSetPayload(body.quizSet)) {
+        res.status(400).json({ error: 'Dữ liệu bộ đề tạm không hợp lệ.' });
+        return;
+      }
+      if (actor.type === 'user') {
+        const saved = await saveQuizForUser(body.quizSet, actor.userId);
+        res.status(201).json({ quizSet: saved });
+        return;
+      }
+      const savedDraft = await saveGuestQuizDraft(body.quizSet, actor.guestId);
+      res.status(201).json({ quizSet: savedDraft });
+    } catch (error) {
+      console.error('[QuizAI][guest-quiz-save] Error:', error);
+      res.status(500).json({ error: 'Không thể lưu bộ đề tạm.' });
+    }
+  });
+
+  app.post('/api/guest/attempts', attachActorMiddleware, async (req: ActorRequest, res) => {
+    try {
+      const actor = req.actor!;
+      const body: unknown = req.body;
+      if (
+        !isObjectRecord(body) ||
+        !isQuizAttemptPayload(body.attempt) ||
+        !isQuizSetPayload(body.quizSet)
+      ) {
+        res.status(400).json({ error: 'Dữ liệu bài làm tạm không hợp lệ.' });
+        return;
+      }
+      const scoredAttempt = scoreQuizAttempt(body.attempt, body.quizSet);
+      const record: QuizAttemptRecord = {
+        attempt: scoredAttempt,
+        quizSet: body.quizSet,
+        attemptType: body.attemptType === 'review' ? 'review' : 'quiz',
+      };
+      if (actor.type === 'user') {
+        const saved = await saveQuizAttemptRecord(actor.userId, record);
+        res.status(201).json({ record: saved });
+        return;
+      }
+      const savedDraft = await saveGuestAttemptDraft(actor.guestId, record);
+      res.status(201).json({ record: savedDraft, guestTemporary: true });
+    } catch (error) {
+      if (error instanceof QuizAttemptValidationError) {
+        res.status(400).json({ error: error.message });
+        return;
+      }
+      console.error('[QuizAI][guest-attempt-save] Error:', error);
+      res.status(500).json({ error: 'Không thể lưu tạm kết quả làm bài.' });
     }
   });
 
@@ -277,19 +418,29 @@ async function startServer() {
       return;
     }
 
-    const user: AccountUser = {
+    const user: AccountUser = applyAdminAllowlistRole({
       id: createAccountId(),
       email,
       displayName: (requestedName || email.split('@')[0]).slice(0, 191),
       role: 'user',
-    };
+    });
     const token = createSessionToken();
     const expiresAt = new Date(Date.now() + SESSION_MAX_AGE_SECONDS * 1000);
+    const guestIdFromReq =
+      getGuestTokenFromRequest(req) ||
+      (typeof body.guestToken === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(body.guestToken)
+        ? body.guestToken
+        : null);
+
     try {
       const passwordHash = await hashPassword(password);
       await createAccountWithSession(user, passwordHash, hashSessionToken(token), expiresAt);
-      setSessionCookie(res, token);
-      res.status(201).json({ user });
+      let merged = { mergedQuizzes: 0, mergedAttempts: 0 };
+      if (guestIdFromReq) {
+        merged = await mergeGuestDataToUser(guestIdFromReq, user.id);
+      }
+      setSessionCookie(req, res, token);
+      res.status(201).json({ user, merged });
     } catch (error) {
       if (
         typeof error === 'object' &&
@@ -319,6 +470,12 @@ async function startServer() {
       return;
     }
 
+    const guestIdFromReq =
+      getGuestTokenFromRequest(req) ||
+      (typeof body.guestToken === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(body.guestToken)
+        ? body.guestToken
+        : null);
+
     try {
       const credentials = await getAccountCredentials(email);
       const passwordMatches = credentials
@@ -332,12 +489,17 @@ async function startServer() {
         return;
       }
 
+      const resolvedUser = applyAdminAllowlistRole(credentials.user);
       const token = createSessionToken();
       const expiresAt = new Date(Date.now() + SESSION_MAX_AGE_SECONDS * 1000);
-      await updateLastLogin(credentials.user.id);
-      await createAuthSession(credentials.user.id, hashSessionToken(token), expiresAt);
-      setSessionCookie(res, token);
-      res.json({ user: credentials.user });
+      await updateLastLogin(resolvedUser.id);
+      await createAuthSession(resolvedUser.id, hashSessionToken(token), expiresAt);
+      let merged = { mergedQuizzes: 0, mergedAttempts: 0 };
+      if (guestIdFromReq) {
+        merged = await mergeGuestDataToUser(guestIdFromReq, resolvedUser.id);
+      }
+      setSessionCookie(req, res, token);
+      res.json({ user: resolvedUser, merged });
     } catch (error) {
       console.error('[QuizAI][auth-login] Error:', error);
       res.status(500).json({ error: 'Không thể đăng nhập lúc này.' });
@@ -348,7 +510,7 @@ async function startServer() {
     try {
       const token = getSessionToken(req);
       if (token) await deleteAuthSession(hashSessionToken(token));
-      clearSessionCookie(res);
+      clearSessionCookie(req, res);
       res.status(204).end();
     } catch (error) {
       console.error('[QuizAI][auth-logout] Error:', error);
@@ -643,6 +805,81 @@ async function startServer() {
     }
   });
 
+  app.get('/api/admin/guests', async (req, res) => {
+    if (!(await requireAdmin(req, res))) return;
+    try {
+      res.set('Cache-Control', 'no-store');
+      res.json({ guests: await listAdminGuests() });
+    } catch (error) {
+      console.error('[QuizAI][admin-guests] Error:', error);
+      res.status(500).json({ error: 'Không thể tải danh sách khách vãng lai.' });
+    }
+  });
+
+  app.patch('/api/admin/guests/:guestId/block', async (req, res) => {
+    if (!(await requireAdmin(req, res))) return;
+    const body: unknown = req.body;
+    if (!isObjectRecord(body) || typeof body.isBlocked !== 'boolean') {
+      res.status(400).json({ error: 'Trạng thái chặn không hợp lệ.' });
+      return;
+    }
+    try {
+      const updated = await setGuestBlocked(req.params.guestId, body.isBlocked);
+      if (!updated) {
+        res.status(404).json({ error: 'Không tìm thấy phiên khách.' });
+        return;
+      }
+      res.status(204).end();
+    } catch (error) {
+      console.error('[QuizAI][admin-guest-block] Error:', error);
+      res.status(500).json({ error: 'Không thể cập nhật trạng thái chặn khách.' });
+    }
+  });
+
+  app.get('/api/admin/draft-questions', async (req, res) => {
+    if (!(await requireAdmin(req, res))) return;
+    const statusParam = req.query.status;
+    const statusFilter =
+      statusParam === 'draft' || statusParam === 'approved' ? statusParam : 'all';
+    try {
+      res.set('Cache-Control', 'no-store');
+      res.json({ questions: await listAdminDraftQuestions(statusFilter) });
+    } catch (error) {
+      console.error('[QuizAI][admin-draft-questions] Error:', error);
+      res.status(500).json({ error: 'Không thể tải danh sách câu hỏi chờ duyệt.' });
+    }
+  });
+
+  app.post('/api/admin/draft-questions/:id/approve', async (req, res) => {
+    if (!(await requireAdmin(req, res))) return;
+    try {
+      const ok = await approveDraftQuestion(req.params.id);
+      if (!ok) {
+        res.status(404).json({ error: 'Không tìm thấy câu hỏi cần duyệt.' });
+        return;
+      }
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('[QuizAI][admin-draft-approve] Error:', error);
+      res.status(500).json({ error: 'Không thể duyệt câu hỏi.' });
+    }
+  });
+
+  app.delete('/api/admin/draft-questions/:id', async (req, res) => {
+    if (!(await requireAdmin(req, res))) return;
+    try {
+      const ok = await deleteDraftQuestion(req.params.id);
+      if (!ok) {
+        res.status(404).json({ error: 'Không tìm thấy câu hỏi cần xóa.' });
+        return;
+      }
+      res.status(204).end();
+    } catch (error) {
+      console.error('[QuizAI][admin-draft-delete] Error:', error);
+      res.status(500).json({ error: 'Không thể xóa câu hỏi.' });
+    }
+  });
+
   // POST /api/documents/extract
   // Safe extraction for DOCX (via mammoth), PDF (via pdf-parse), and TXT
   app.post('/api/documents/extract', async (req, res) => {
@@ -725,79 +962,100 @@ async function startServer() {
   });
 
   // POST /api/quizzes/generate
-  // Tạo đề thi dựa trên ma trận đề, gắn nguồn chi tiết, validator
-  app.post('/api/quizzes/generate', async (req, res) => {
-    try {
-      const {
-        document,
-        numQuestions,
-        difficulty,
-        cognitiveDistribution,
-        customMatrix,
-        focusChapterTitle,
-        strictSourceOnly,
-      } = req.body;
-      if (!document || !document.rawText) {
-        res.status(400).json({ error: 'Invalid document payload' });
-        return;
-      }
+  // Tạo đề thi dựa trên ma trận đề, gắn nguồn chi tiết, validator (hỗ trợ Guest Mode có giới hạn 3 đề/ngày)
+  app.post(
+    '/api/quizzes/generate',
+    attachActorMiddleware,
+    enforceGuestGenerationQuota,
+    async (req: ActorRequest, res) => {
+      try {
+        const {
+          document,
+          numQuestions,
+          difficulty,
+          cognitiveDistribution,
+          customMatrix,
+          focusChapterTitle,
+          strictSourceOnly,
+        } = req.body;
+        if (!document || !document.rawText) {
+          res.status(400).json({ error: 'Invalid document payload' });
+          return;
+        }
 
-      if (
-        cognitiveDistribution !== undefined &&
-        !isValidCognitiveLevelDistribution(cognitiveDistribution)
-      ) {
-        res.status(400).json({
-          error:
-            'Phân bổ mức độ phải là số nguyên không âm, có tổng từ 1 đến 50 câu hỏi.',
-          code: 'INVALID_COGNITIVE_DISTRIBUTION',
+        if (
+          cognitiveDistribution !== undefined &&
+          !isValidCognitiveLevelDistribution(cognitiveDistribution)
+        ) {
+          res.status(400).json({
+            error:
+              'Phân bổ mức độ phải là số nguyên không âm, có tổng từ 1 đến 50 câu hỏi.',
+            code: 'INVALID_COGNITIVE_DISTRIBUTION',
+          });
+          return;
+        }
+
+        if (focusChapterTitle !== undefined && typeof focusChapterTitle !== 'string') {
+          res.status(400).json({
+            error: 'Tên chương cần lọc phải là chuỗi hợp lệ.',
+            code: 'INVALID_CHAPTER_SCOPE',
+          });
+          return;
+        }
+
+        const questionCount = cognitiveDistribution
+          ? getCognitiveQuestionCount(cognitiveDistribution)
+          : Math.max(1, Math.min(50, Number(numQuestions) || 10));
+        if (
+          cognitiveDistribution &&
+          numQuestions !== undefined &&
+          Number(numQuestions) !== questionCount
+        ) {
+          res.status(400).json({
+            error: 'Tổng số câu không khớp với tổng phân bổ các mức độ.',
+            code: 'COGNITIVE_DISTRIBUTION_TOTAL_MISMATCH',
+          });
+          return;
+        }
+        const diffLevel = difficulty || 'medium';
+
+        const result = await generateExamWithAI({
+          document,
+          numQuestions: questionCount,
+          difficulty: diffLevel,
+          cognitiveDistribution,
+          customMatrix,
+          focusChapterTitle: focusChapterTitle || undefined,
+          strictSourceOnly: strictSourceOnly !== false,
         });
-        return;
-      }
 
-      if (focusChapterTitle !== undefined && typeof focusChapterTitle !== 'string') {
-        res.status(400).json({
-          error: 'Tên chương cần lọc phải là chuỗi hợp lệ.',
-          code: 'INVALID_CHAPTER_SCOPE',
+        const actor = req.actor!;
+        if (result.questions.length > 0) {
+          if (actor.type === 'guest') {
+            await incrementGuestGenerationCount(actor.guestId);
+          }
+          await saveDraftQuestionsFromQuiz({
+            quizId: null,
+            quizTitle: String(document.fileName || document.title || 'Đề thi tài liệu'),
+            subject: 'Khác',
+            grade: 'Chưa phân loại',
+            questions: result.questions,
+            creatorType: actor.type,
+            creatorId: actor.type === 'user' ? actor.userId : actor.guestId,
+          });
+        }
+
+        res.json(result);
+      } catch (err: any) {
+        console.error('Error generating exam:', err);
+        const status = err instanceof SourceGroundingError ? err.statusCode : 500;
+        res.status(status).json({
+          error: err.message || 'Failed to generate exam',
+          code: err instanceof SourceGroundingError ? err.code : 'GENERATE_EXAM_ERROR',
         });
-        return;
       }
-
-      const questionCount = cognitiveDistribution
-        ? getCognitiveQuestionCount(cognitiveDistribution)
-        : Math.max(1, Math.min(50, Number(numQuestions) || 10));
-      if (
-        cognitiveDistribution &&
-        numQuestions !== undefined &&
-        Number(numQuestions) !== questionCount
-      ) {
-        res.status(400).json({
-          error: 'Tổng số câu không khớp với tổng phân bổ các mức độ.',
-          code: 'COGNITIVE_DISTRIBUTION_TOTAL_MISMATCH',
-        });
-        return;
-      }
-      const diffLevel = difficulty || 'medium';
-
-      const result = await generateExamWithAI({
-        document,
-        numQuestions: questionCount,
-        difficulty: diffLevel,
-        cognitiveDistribution,
-        customMatrix,
-        focusChapterTitle: focusChapterTitle || undefined,
-        strictSourceOnly: strictSourceOnly !== false,
-      });
-
-      res.json(result);
-    } catch (err: any) {
-      console.error('Error generating exam:', err);
-      const status = err instanceof SourceGroundingError ? err.statusCode : 500;
-      res.status(status).json({
-        error: err.message || 'Failed to generate exam',
-        code: err instanceof SourceGroundingError ? err.code : 'GENERATE_EXAM_ERROR',
-      });
     }
-  });
+  );
 
   // POST /api/quizzes/matrix
   // Tạo ma trận đề tham khảo theo danh sách chương
@@ -933,29 +1191,38 @@ async function startServer() {
   // ==========================================
 
   // Step 2: Parse natural language request into normalized quiz specification
-  app.post(['/api/ai/parse-request', '/api/ai/parse-request/'], async (req, res) => {
-    try {
-      const { rawPrompt, quizTitle, difficultyMode } = req.body || {};
-      const parsed = await parseUserRequest({
-        rawPrompt,
-        quizTitle,
-        difficultyMode,
-      });
-      res.json(parsed);
-    } catch (err: any) {
-      const status = err instanceof AiServiceError ? err.statusCode : 500;
-      console.error('[QuizAI][parse-request] Error:', err);
-      res.status(status).json({
-        error: err.message || 'Không thể phân tích yêu cầu tạo đề.',
-        code: err instanceof AiServiceError ? err.code : 'PARSE_ERROR',
-        step: err instanceof AiServiceError ? err.step : 'parse-request',
-      });
+  app.post(
+    ['/api/ai/parse-request', '/api/ai/parse-request/'],
+    attachActorMiddleware,
+    enforceGuestGenerationQuota,
+    async (req: ActorRequest, res) => {
+      try {
+        const { rawPrompt, quizTitle, difficultyMode } = req.body || {};
+        const parsed = await parseUserRequest({
+          rawPrompt,
+          quizTitle,
+          difficultyMode,
+        });
+        res.json(parsed);
+      } catch (err: any) {
+        const status = err instanceof AiServiceError ? err.statusCode : 500;
+        console.error('[QuizAI][parse-request] Error:', err);
+        res.status(status).json({
+          error: err.message || 'Không thể phân tích yêu cầu tạo đề.',
+          code: err instanceof AiServiceError ? err.code : 'PARSE_ERROR',
+          step: err instanceof AiServiceError ? err.step : 'parse-request',
+        });
+      }
     }
-  });
+  );
 
   // Step 3: Build learning knowledge content (Web Research -> Fallback AI Synthesis)
   // Supports both SSE real-time step streaming (Accept: text/event-stream or body.stream=true) and JSON
-  app.post(['/api/ai/build-knowledge', '/api/ai/build-knowledge/'], async (req, res) => {
+  app.post(
+    ['/api/ai/build-knowledge', '/api/ai/build-knowledge/'],
+    attachActorMiddleware,
+    enforceGuestGenerationQuota,
+    async (req: ActorRequest, res) => {
     const wantsStream =
       req.body?.stream === true ||
       (req.headers.accept || '').includes('text/event-stream');
@@ -1044,23 +1311,13 @@ async function startServer() {
     }
   });
 
-  // Step 5 & 6: Generate questions strictly from confirmed knowledge, validate, repair, and save
+  // Step 5 & 6: Generate questions strictly from confirmed knowledge, validate, repair, and save (supports User & Guest)
   app.post(
     ['/api/ai/generate-from-knowledge', '/api/ai/generate-from-knowledge/'],
-    async (req, res) => {
-      let authenticatedUser: AccountUser | null;
-      try {
-        authenticatedUser = await getRequestUser(req);
-      } catch (error) {
-        console.error('[QuizAI][generate-from-knowledge][auth] Error:', error);
-        res.status(500).json({ error: 'Không thể xác minh tài khoản.' });
-        return;
-      }
-      if (!authenticatedUser) {
-        res.status(401).json({ error: 'Vui lòng đăng nhập để lưu bộ đề vào tài khoản.' });
-        return;
-      }
-
+    attachActorMiddleware,
+    enforceGuestGenerationQuota,
+    async (req: ActorRequest, res) => {
+      const actor = req.actor!;
       const wantsStream =
         req.body?.stream === true ||
         (req.headers.accept || '').includes('text/event-stream');
@@ -1094,7 +1351,10 @@ async function startServer() {
         onProgress?.({
           step: 'saving',
           status: 'running',
-          message: 'Đang lưu bộ đề, đáp án, nội dung học tập và nguồn tham khảo...',
+          message:
+            actor.type === 'user'
+              ? 'Đang lưu bộ đề, đáp án, nội dung học tập và nguồn tham khảo...'
+              : 'Đang hoàn tất bộ đề dùng thử cho Khách...',
           timestamp: new Date().toISOString(),
         });
 
@@ -1124,14 +1384,34 @@ async function startServer() {
           freshnessWarning: confirmedPkg.freshnessWarning,
           webSources: confirmedPkg.webSources,
           compiledKnowledgeText: confirmedPkg.compiledMarkdown,
+          subject: confirmedPkg.request.subject || 'Khác',
+          grade: confirmedPkg.request.audience || 'Chưa phân loại',
         };
 
-        await saveQuizAndSources(quizSet, confirmedPkg, authenticatedUser.id);
+        if (actor.type === 'user') {
+          await saveQuizAndSources(quizSet, confirmedPkg, actor.userId);
+        } else {
+          await incrementGuestGenerationCount(actor.guestId);
+          await saveGuestQuizDraft(quizSet, actor.guestId);
+        }
+
+        await saveDraftQuestionsFromQuiz({
+          quizId: quizSet.id,
+          quizTitle: quizSet.title,
+          subject: quizSet.subject || 'Khác',
+          grade: quizSet.grade || 'Chưa phân loại',
+          questions: quizSet.questions,
+          creatorType: actor.type,
+          creatorId: actor.type === 'user' ? actor.userId : actor.guestId,
+        });
 
         onProgress?.({
           step: 'saving',
           status: 'completed',
-          message: `Đã lưu thành công bộ đề "${quizSet.title}" (${quizSet.totalQuestions} câu).`,
+          message:
+            actor.type === 'user'
+              ? `Đã lưu thành công bộ đề "${quizSet.title}" (${quizSet.totalQuestions} câu).`
+              : `Đã tạo bộ đề dùng thử "${quizSet.title}" (${quizSet.totalQuestions} câu). Đăng nhập để lưu vĩnh viễn.`,
           timestamp: new Date().toISOString(),
         });
 
@@ -1239,26 +1519,167 @@ async function startServer() {
     }
   });
 
+  // GDPT 2018 Question Bank Generator (Single & Batch Multi-Chapter, supports Guest Mode rate limit)
+  app.post(
+    ['/api/ai/gdpt-generate', '/api/ai/gdpt-generate/'],
+    attachActorMiddleware,
+    enforceGuestGenerationQuota,
+    async (req: ActorRequest, res) => {
+      const actor = req.actor!;
+      const wantsStream =
+        req.body?.stream === true ||
+        (req.headers.accept || '').includes('text/event-stream');
+
+      const body = isObjectRecord(req.body) ? req.body : {};
+      const subject = typeof body.subject === 'string' ? body.subject.trim() : '';
+      const grade =
+        typeof body.grade === 'string'
+          ? body.grade.trim()
+          : typeof body.grade === 'number'
+            ? String(body.grade)
+            : '';
+      const mode = body.mode === 'batch' ? 'batch' : 'single';
+      const rawChapters = Array.isArray(body.chapters)
+        ? body.chapters.filter((c): c is string => typeof c === 'string')
+        : typeof body.chapter === 'string'
+          ? [body.chapter]
+          : [];
+      const questionsPerChapter = Number(body.questionsPerChapter) || 10;
+
+      if (!subject || !grade || rawChapters.length === 0) {
+        res.status(400).json({
+          error: 'Vui lòng cung cấp đầy đủ Môn học, Khối lớp và Chương/Chủ đề.',
+          code: 'INVALID_GDPT_INPUT',
+          step: 'gdpt-generate',
+        });
+        return;
+      }
+
+      const input = {
+        subject,
+        grade,
+        mode,
+        chapters: rawChapters,
+        questionsPerChapter,
+      } as const;
+
+      const recordGdptResult = async (result: Awaited<ReturnType<typeof generateGdptQuestions>>) => {
+        if (result.quizSet && result.quizSet.questions.length > 0) {
+          if (actor.type === 'guest') {
+            await incrementGuestGenerationCount(actor.guestId);
+            await saveGuestQuizDraft(result.quizSet, actor.guestId);
+          }
+          await saveDraftQuestionsFromQuiz({
+            quizId: result.quizSet.id,
+            quizTitle: result.quizSet.title,
+            subject,
+            grade: `Lớp ${grade}`,
+            questions: result.quizSet.questions,
+            creatorType: actor.type,
+            creatorId: actor.type === 'user' ? actor.userId : actor.guestId,
+          });
+        }
+      };
+
+      if (wantsStream) {
+        res.setHeader('Content-Type', 'text/event-stream');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.setHeader('Connection', 'keep-alive');
+        res.flushHeaders?.();
+
+        const sendEvent = (eventName: string, data: unknown) => {
+          res.write(`event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`);
+        };
+
+        try {
+          const result = await generateGdptQuestions(input, (stepEvent) => {
+            sendEvent('progress', stepEvent);
+          });
+          await recordGdptResult(result);
+          sendEvent('result', result);
+          res.end();
+        } catch (err: any) {
+          const status = err instanceof AiServiceError ? err.statusCode : 500;
+          console.error('[QuizAI][gdpt-generate][stream] Error:', err);
+          sendEvent('error', {
+            statusCode: status,
+            error: err.message || 'Không thể tạo câu hỏi GDPT 2018.',
+            code: err instanceof AiServiceError ? err.code : 'GDPT_GENERATE_ERROR',
+            step: err instanceof AiServiceError ? err.step : 'gdpt-generate',
+          });
+          res.end();
+        }
+        return;
+      }
+
+      try {
+        const result = await generateGdptQuestions(input);
+        await recordGdptResult(result);
+        res.json(result);
+      } catch (err: any) {
+        const status = err instanceof AiServiceError ? err.statusCode : 500;
+        console.error('[QuizAI][gdpt-generate] Error:', err);
+        res.status(status).json({
+          error: err.message || 'Không thể tạo câu hỏi GDPT 2018.',
+          code: err instanceof AiServiceError ? err.code : 'GDPT_GENERATE_ERROR',
+          step: err instanceof AiServiceError ? err.step : 'gdpt-generate',
+        });
+      }
+    }
+  );
+
+  // Ensure unknown /api/* routes always return JSON 404 instead of HTML
+  app.all('/api/*', (req, res) => {
+    res.status(404).json({
+      error: `Không tìm thấy API endpoint: ${req.method} ${req.path}`,
+      code: 'API_NOT_FOUND',
+    });
+  });
+
   // ==========================================
   // VITE & STATIC SERVING
   // ==========================================
   if (process.env.NODE_ENV !== 'production') {
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
+    let viteInstance: Awaited<ReturnType<typeof createViteServer>> | null = null;
+    let vitePromise: Promise<Awaited<ReturnType<typeof createViteServer>>> | null = null;
+
+    app.use((req, res, next) => {
+      if (viteInstance) {
+        return viteInstance.middlewares(req, res, next);
+      }
+      if (!vitePromise) {
+        return next();
+      }
+      vitePromise
+        .then((vite) => vite.middlewares(req, res, next))
+        .catch(next);
     });
-    app.use(vite.middlewares);
+
+    const httpServer = app.listen(PORT, '0.0.0.0', () => {
+      console.log(`QuizAI server running on http://localhost:${PORT}`);
+    });
+
+    vitePromise = createViteServer({
+      server: {
+        middlewareMode: true,
+        hmr: process.env.DISABLE_HMR === 'true' ? false : { server: httpServer },
+      },
+      appType: 'spa',
+    }).then((vite) => {
+      viteInstance = vite;
+      return vite;
+    });
   } else {
     const distPath = path.join(process.cwd(), 'dist');
     app.use(express.static(distPath));
     app.get('*', (req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
-  }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`QuizAI server running on http://localhost:${PORT}`);
-  });
+    app.listen(PORT, '0.0.0.0', () => {
+      console.log(`QuizAI server running on http://localhost:${PORT}`);
+    });
+  }
 }
 
 startServer().catch((error) => {

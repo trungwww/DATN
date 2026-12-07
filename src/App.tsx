@@ -11,6 +11,7 @@ import {
   SampleDocument,
   DocumentSource,
   CognitiveLevelDistribution,
+  GuestSessionStatus,
 } from './types';
 import {
   INITIAL_QUIZ_SET,
@@ -20,9 +21,13 @@ import {
 } from './data/sampleData';
 import {
   getCurrentUserApi,
+  getGuestStatusApi,
+  getOrCreateGuestToken,
   listQuizAttemptRecordsApi,
   listSavedQuizzesApi,
   logoutAccountApi,
+  saveGuestAttemptDraftApi,
+  saveGuestQuizDraftApi,
   saveQuizAttemptApi,
   getPublicQuizApi,
   submitPublicQuizAttemptApi,
@@ -31,6 +36,7 @@ import {
 } from './services/api';
 import { buildReviewQuizSet } from './utils/quizReview';
 import { AuthScreen } from './components/AuthScreen';
+import { GuestLoginModal } from './components/GuestLoginModal';
 import { Header } from './components/Header';
 import { UploadScreen } from './components/UploadScreen';
 import { GeneratingScreen } from './components/GeneratingScreen';
@@ -64,18 +70,7 @@ const clearLibraryReturnContextFromUrl = () => {
 };
 
 function getOrCreateVisitorId(): string | null {
-  try {
-    const savedId = window.localStorage.getItem('quizai_visitor_id');
-    if (savedId && /^[A-Za-z0-9-]{1,64}$/.test(savedId)) return savedId;
-    const visitorId =
-      typeof window.crypto?.randomUUID === 'function'
-        ? window.crypto.randomUUID()
-        : `visitor-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    window.localStorage.setItem('quizai_visitor_id', visitorId);
-    return visitorId;
-  } catch {
-    return null;
-  }
+  return getOrCreateGuestToken();
 }
 
 export default function App() {
@@ -87,7 +82,12 @@ export default function App() {
   const [allDocuments, setAllDocuments] = useState<(SampleDocument | DocumentSource)[]>(SAMPLE_DOCUMENTS);
   const [isSampleModalOpen, setIsSampleModalOpen] = useState<boolean>(false);
   const [currentUser, setCurrentUser] = useState<AccountUser | null>(null);
-  const [guestAccess, setGuestAccess] = useState(false);
+  const [guestAccess, setGuestAccess] = useState(true);
+  const [guestQuota, setGuestQuota] = useState<GuestSessionStatus | null>(null);
+  const [isGuestLoginModalOpen, setIsGuestLoginModalOpen] = useState(false);
+  const [guestLoginModalMessage, setGuestLoginModalMessage] = useState<string>(
+    'Đăng nhập để lưu kết quả này vào hồ sơ của bạn. Bài làm của bạn sẽ không bị mất.'
+  );
   const [activePublicQuiz, setActivePublicQuiz] = useState(false);
   const [publicQuizLoading, setPublicQuizLoading] = useState(false);
   const [publicQuizError, setPublicQuizError] = useState<string | null>(null);
@@ -161,6 +161,15 @@ export default function App() {
     setCurrentScreen('upload');
   };
 
+  const refreshGuestQuota = async () => {
+    try {
+      const status = await getGuestStatusApi();
+      setGuestQuota(status);
+    } catch {
+      // ignore non-fatal quota fetch errors
+    }
+  };
+
   const checkCurrentSession = async () => {
     setAuthLoading(true);
     setAuthError(null);
@@ -169,6 +178,7 @@ export default function App() {
       const user = await getCurrentUserApi();
       setCurrentUser(user);
       if (user) {
+        setGuestAccess(false);
         try {
           await loadAccountData();
         } catch (error) {
@@ -178,11 +188,12 @@ export default function App() {
         }
       } else {
         setAllAttempts([]);
+        await refreshGuestQuota();
         if (window.location.pathname === '/admin') {
           setGuestAccess(false);
         } else {
           setGuestAccess(true);
-          setCurrentScreen('public-quizzes');
+          setCurrentScreen('upload');
         }
       }
     } catch (error) {
@@ -301,12 +312,21 @@ export default function App() {
       isPublic: generatedQuizSet.isPublic ?? generationConfig.isPublic,
     };
     let savedQuiz = quizWithMetadata;
-    try {
-      savedQuiz = await saveQuizApi(quizWithMetadata);
-    } catch (error) {
-      setAccountDataError(
-        error instanceof Error ? `Đề được tạo nhưng chưa lưu được: ${error.message}` : 'Đề được tạo nhưng chưa lưu được.'
-      );
+    if (currentUser) {
+      try {
+        savedQuiz = await saveQuizApi(quizWithMetadata);
+      } catch (error) {
+        setAccountDataError(
+          error instanceof Error ? `Đề được tạo nhưng chưa lưu được: ${error.message}` : 'Đề được tạo nhưng chưa lưu được.'
+        );
+      }
+    } else {
+      try {
+        savedQuiz = await saveGuestQuizDraftApi(quizWithMetadata);
+      } catch {
+        // Keep generated quiz in client state even if temporary server draft fails
+      }
+      await refreshGuestQuota();
     }
     setActiveQuizSet(savedQuiz);
     setActivePublicQuiz(false);
@@ -321,7 +341,24 @@ export default function App() {
   const handleAuthenticated = async (user: AccountUser) => {
     setCurrentUser(user);
     setGuestAccess(false);
+    setIsGuestLoginModalOpen(false);
     try {
+      // Save any pending client-side attempt or quiz not yet merged on server
+      if (unsavedAttempt) {
+        try {
+          await saveAttemptRecord(unsavedAttempt);
+        } catch {
+          // May already have been merged via guest_token on the server
+        }
+        setUnsavedAttempt(null);
+        setAttemptSaveError(null);
+      } else if (activeQuizSet && activeQuizSet.id !== INITIAL_QUIZ_SET.id && !activePublicQuiz) {
+        try {
+          await saveQuizApi(activeQuizSet);
+        } catch {
+          // Already merged or belongs to sample bank
+        }
+      }
       await loadAccountData();
     } catch (error) {
       setAccountDataError(
@@ -345,7 +382,8 @@ export default function App() {
       setUnsavedAttempt(null);
       setAttemptSaveError(null);
       setAccountDataError(null);
-      setCurrentScreen('public-quizzes');
+      await refreshGuestQuota();
+      setCurrentScreen('upload');
     } catch (error) {
       setAccountDataError(error instanceof Error ? error.message : 'Không thể đăng xuất.');
     }
@@ -357,10 +395,21 @@ export default function App() {
     window.history.replaceState({}, '', '/');
   };
 
+  const openGuestLoginPrompt = (
+    message = 'Đăng nhập để lưu kết quả này vào hồ sơ của bạn. Bài làm của bạn sẽ không bị mất.'
+  ) => {
+    setGuestLoginModalMessage(message);
+    setIsGuestLoginModalOpen(true);
+  };
+
   const handleLogin = () => {
-    setGuestAccess(false);
-    setCurrentScreen('upload');
-    window.history.replaceState({}, '', '/');
+    if (window.location.pathname === '/admin') {
+      setGuestAccess(false);
+      return;
+    }
+    openGuestLoginPrompt(
+      'Đăng nhập để lưu bộ đề, lịch sử làm bài vào hồ sơ của bạn và tạo đề không giới hạn. Bài làm hiện tại sẽ không bị mất.'
+    );
   };
 
   const handleStartPublicQuiz = async (quizId: string) => {
@@ -419,6 +468,12 @@ export default function App() {
             record,
             ...previous.filter((item) => item.attempt.id !== record.attempt.id),
           ]);
+        } else {
+          setUnsavedAttempt({
+            attempt: record.attempt,
+            quizSet: record.quizSet,
+            attemptType: 'quiz',
+          });
         }
         setCurrentScreen('quiz-result');
         return true;
@@ -443,6 +498,24 @@ export default function App() {
       attemptType: activeAttemptType,
       sourceAttemptId: activeAttemptType === 'review' ? reviewSourceAttemptId : undefined,
     };
+
+    if (!currentUser) {
+      try {
+        const tempRecord = await saveGuestAttemptDraftApi({
+          attempt,
+          quizSet: activeQuizSet,
+          attemptType: activeAttemptType,
+        });
+        setActiveAttempt(tempRecord.attempt);
+        setUnsavedAttempt({ ...pending, attempt: tempRecord.attempt });
+      } catch {
+        setUnsavedAttempt(pending);
+      }
+      setAttemptSaveError(null);
+      setCurrentScreen('quiz-result');
+      return true;
+    }
+
     try {
       await saveAttemptRecord(pending);
     } catch (error) {
@@ -520,10 +593,6 @@ export default function App() {
   };
 
   const handleStartWorkspace = () => {
-    if (!currentUser) {
-      handleLogin();
-      return;
-    }
     setCurrentScreen('upload');
     setTimeout(() => {
       const el = document.getElementById('tao-de-workspace');
@@ -535,18 +604,18 @@ export default function App() {
 
   const handleNavigateScreen = (screen: ScreenId) => {
     if (screen === 'admin-dashboard' && currentUser?.role !== 'admin') {
-      handleLogin();
+      if (!currentUser) {
+        setGuestAccess(false);
+        window.history.pushState({}, '', '/admin');
+      } else {
+        setAccountDataError('Tài khoản của bạn không có quyền truy cập trang Quản trị.');
+      }
       return;
     }
-    if (!currentUser && guestAccess && screen === 'upload') {
-      setCurrentScreen('public-quizzes');
-      return;
-    }
-    if (
-      !currentUser &&
-      !['public-quizzes', 'quiz-taking', 'quiz-result', 'quiz-review'].includes(screen)
-    ) {
-      handleLogin();
+    if (!currentUser && screen === 'library-history') {
+      openGuestLoginPrompt(
+        'Đăng nhập để xem Kho tài liệu và lịch sử làm bài đã lưu trong hồ sơ của bạn.'
+      );
       return;
     }
     if (screen === 'library-history') setLibraryInitialTab('documents');
@@ -585,7 +654,7 @@ export default function App() {
         onNavigate={handleNavigateScreen}
         quizTitle={activeQuizSet.title}
         hasActiveQuiz={!!activeQuizSet}
-        onStartWorkspace={currentUser ? handleStartWorkspace : undefined}
+        onStartWorkspace={handleStartWorkspace}
         currentUser={currentUser}
         onLogout={currentUser ? () => void handleLogout() : undefined}
         onLogin={currentUser ? undefined : handleLogin}
@@ -611,6 +680,7 @@ export default function App() {
             ) : (
               <PublicQuizCatalogScreen
                 onStartQuiz={(quizId) => void handleStartPublicQuiz(quizId)}
+                onCreateQuiz={handleStartWorkspace}
                 onLogin={currentUser ? undefined : handleLogin}
               />
             )}
@@ -652,6 +722,9 @@ export default function App() {
                 });
               }
             }}
+            isGuest={!currentUser}
+            guestQuota={guestQuota}
+            onRequestLogin={handleLogin}
           />
         )}
 
@@ -683,6 +756,12 @@ export default function App() {
             }}
             onEditQuestions={() => setCurrentScreen('quiz-edit')}
             onBackToUpload={handleBackFromQuizDetail}
+            isGuest={!currentUser}
+            onRequestSaveLogin={() =>
+              openGuestLoginPrompt(
+                'Đăng nhập để lưu bộ đề này vào hồ sơ của bạn. Bài làm của bạn sẽ không bị mất.'
+              )
+            }
           />
         )}
 
@@ -720,7 +799,13 @@ export default function App() {
             }
             isReviewMode={activeAttemptType === 'review'}
             saveError={attemptSaveError}
-            onRetrySave={unsavedAttempt ? handleRetrySavingAttempt : undefined}
+            onRetrySave={currentUser && unsavedAttempt ? handleRetrySavingAttempt : undefined}
+            isGuest={!currentUser}
+            onRequestSaveLogin={() =>
+              openGuestLoginPrompt(
+                'Đăng nhập để lưu kết quả này vào hồ sơ của bạn. Bài làm của bạn sẽ không bị mất.'
+              )
+            }
           />
         )}
 
@@ -734,7 +819,7 @@ export default function App() {
           />
         )}
 
-        {currentScreen === 'quiz-edit' && currentUser && (
+        {currentScreen === 'quiz-edit' && (
           <QuizEditScreen
             quizSet={activeQuizSet}
             onSaveQuiz={handleSaveQuizEdits}
@@ -781,7 +866,7 @@ export default function App() {
       />
 
       {/* Sample Modal for Testing */}
-      {currentUser && <SampleModal
+      <SampleModal
         isOpen={isSampleModalOpen}
         onClose={() => setIsSampleModalOpen(false)}
         onSelectDocument={(doc) => {
@@ -799,7 +884,15 @@ export default function App() {
           clearLibraryReturnContextFromUrl();
           setCurrentScreen('quiz-detail');
         }}
-      />}
+      />
+
+      {/* Guest Login-to-Save Modal */}
+      <GuestLoginModal
+        isOpen={isGuestLoginModalOpen}
+        onClose={() => setIsGuestLoginModalOpen(false)}
+        onAuthenticated={handleAuthenticated}
+        message={guestLoginModalMessage}
+      />
     </div>
   );
 }
