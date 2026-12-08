@@ -7,6 +7,7 @@ import {
 } from '../types';
 import { generateGdptQuestionsStreamApi } from '../services/api';
 import { MathText } from './MathText';
+import { getGdptChapters } from '../data/gdptChapters';
 
 interface GdptFlowProps {
   onQuizCreated: (quizSet: QuizSet) => void;
@@ -55,7 +56,7 @@ const GDPT_PRESETS: {
     subject: 'Địa lí',
     grade: 'Lớp 10',
     chapters: [
-      'Chương 1 - Sử dụng bản đồ trong học tập và đời sống (bao gồm: Hệ tọa độ địa lý, Phương pháp biểu hiện các đối tượng địa lý trên bản đồ, Sử dụng bản đồ trong học tập và đời sống)',
+      'Chương 1: Sử dụng bản đồ trong học tập và đời sống',
     ],
     questionsPerChapter: 10,
   },
@@ -115,7 +116,7 @@ export const GdptFlow: React.FC<GdptFlowProps> = ({ onQuizCreated }) => {
   const [customSubject, setCustomSubject] = useState<string>('');
   const [grade, setGrade] = useState<string>('Lớp 10');
   const [singleChapter, setSingleChapter] = useState<string>('');
-  const [batchChapters, setBatchChapters] = useState<string[]>(['']);
+  const [batchChapters, setBatchChapters] = useState<string[]>([]);
   const [questionsPerChapter, setQuestionsPerChapter] = useState<number>(10);
 
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
@@ -133,6 +134,33 @@ export const GdptFlow: React.FC<GdptFlowProps> = ({ onQuizCreated }) => {
     }
     return batchChapters.map((c) => c.trim()).filter(Boolean);
   }, [batchChapters, mode, singleChapter]);
+
+  const catalogChapters = useMemo(
+    () => getGdptChapters(resolvedSubject, grade),
+    [resolvedSubject, grade]
+  );
+  const chapterOptions = useMemo(() => {
+    const selected = mode === 'single' ? [singleChapter] : batchChapters;
+    const extras = selected.filter((c) => c && !catalogChapters.includes(c));
+    return [...catalogChapters, ...extras];
+  }, [catalogChapters, mode, singleChapter, batchChapters]);
+
+  const resetChapters = () => {
+    setSingleChapter('');
+    setBatchChapters([]);
+  };
+
+  const handleToggleChapter = (chapter: string) => {
+    if (mode === 'single') {
+      setSingleChapter((prev) => (prev === chapter ? '' : chapter));
+      return;
+    }
+    setBatchChapters((prev) => {
+      if (prev.includes(chapter)) return prev.filter((c) => c !== chapter);
+      if (prev.length >= 8) return prev;
+      return [...prev, chapter];
+    });
+  };
 
   const perChapterDist = getDifficultyCounts(questionsPerChapter);
   const totalEstimatedQuestions = activeChapters.length * questionsPerChapter;
@@ -156,27 +184,13 @@ export const GdptFlow: React.FC<GdptFlowProps> = ({ onQuizCreated }) => {
     setErrorMsg(null);
   };
 
-  const handleUpdateBatchChapter = (idx: number, val: string) => {
-    setBatchChapters((prev) => prev.map((item, i) => (i === idx ? val : item)));
-  };
-
-  const handleAddBatchChapter = () => {
-    if (batchChapters.length >= 8) return;
-    setBatchChapters((prev) => [...prev, '']);
-  };
-
-  const handleRemoveBatchChapter = (idx: number) => {
-    if (batchChapters.length <= 1) return;
-    setBatchChapters((prev) => prev.filter((_, i) => i !== idx));
-  };
-
   const handleGenerate = async () => {
     if (!resolvedSubject) {
       setErrorMsg('Vui lòng chọn hoặc nhập tên Môn học.');
       return;
     }
     if (activeChapters.length === 0) {
-      setErrorMsg('Vui lòng nhập ít nhất một Chương/Chủ đề cụ thể thuộc GDPT 2018.');
+      setErrorMsg('Vui lòng chọn ít nhất một Chương/Chủ đề thuộc GDPT 2018.');
       return;
     }
     if (
@@ -336,7 +350,10 @@ export const GdptFlow: React.FC<GdptFlowProps> = ({ onQuizCreated }) => {
           <select
             value={subject}
             disabled={isGenerating}
-            onChange={(e) => setSubject(e.target.value)}
+            onChange={(e) => {
+              setSubject(e.target.value);
+              resetChapters();
+            }}
             className="w-full p-2.5 bg-white border border-slate-300 rounded-xl text-xs font-medium text-slate-800 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
           >
             {GDPT_SUBJECTS.map((s) => (
@@ -351,7 +368,10 @@ export const GdptFlow: React.FC<GdptFlowProps> = ({ onQuizCreated }) => {
               type="text"
               value={customSubject}
               disabled={isGenerating}
-              onChange={(e) => setCustomSubject(e.target.value)}
+              onChange={(e) => {
+                setCustomSubject(e.target.value);
+                resetChapters();
+              }}
               placeholder="Ví dụ: Khoa học tự nhiên..."
               className="mt-2 w-full p-2.5 bg-white border border-slate-300 rounded-xl text-xs text-slate-800"
             />
@@ -363,7 +383,10 @@ export const GdptFlow: React.FC<GdptFlowProps> = ({ onQuizCreated }) => {
           <select
             value={grade}
             disabled={isGenerating}
-            onChange={(e) => setGrade(e.target.value)}
+            onChange={(e) => {
+              setGrade(e.target.value);
+              resetChapters();
+            }}
             className="w-full p-2.5 bg-white border border-slate-300 rounded-xl text-xs font-medium text-slate-800 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
           >
             {GDPT_GRADES.map((g) => (
@@ -391,65 +414,45 @@ export const GdptFlow: React.FC<GdptFlowProps> = ({ onQuizCreated }) => {
         </div>
       </div>
 
-      {/* Chapter Input */}
-      {mode === 'single' ? (
-        <div className="space-y-1.5">
-          <label className="text-xs font-bold text-slate-700 block">
-            Chương / Chủ đề cụ thể
-          </label>
-          <textarea
-            rows={3}
-            value={singleChapter}
-            disabled={isGenerating}
-            onChange={(e) => setSingleChapter(e.target.value)}
-            className="w-full p-3 bg-white border border-slate-300 rounded-xl text-xs sm:text-sm text-slate-800 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
-          />
-        </div>
-      ) : (
-        <div className="space-y-2.5">
-          <div className="flex items-center justify-between">
-            <label className="text-xs font-bold text-slate-700">
-              Danh sách các chương cần sinh hàng loạt ({batchChapters.length}/8 chương)
-            </label>
-            <button
-              type="button"
-              disabled={isGenerating || batchChapters.length >= 8}
-              onClick={handleAddBatchChapter}
-              className="text-xs font-bold text-indigo-700 hover:text-indigo-800 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-[16px]">add_circle</span>
-              Thêm chương
-            </button>
+      {/* Chapter Picker */}
+      <div className="space-y-2.5">
+        <label className="text-xs font-bold text-slate-700 block">
+          {mode === 'single'
+            ? 'Chọn chương / chủ đề'
+            : `Chọn các chương cần sinh hàng loạt (${batchChapters.length}/8 chương)`}
+        </label>
+        {chapterOptions.length > 0 ? (
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Danh sách chương">
+            {chapterOptions.map((chapter) => {
+              const isSelected =
+                mode === 'single' ? singleChapter === chapter : batchChapters.includes(chapter);
+              const isLimitReached = mode === 'batch' && !isSelected && batchChapters.length >= 8;
+              return (
+                <button
+                  key={chapter}
+                  type="button"
+                  aria-pressed={isSelected}
+                  disabled={isGenerating || isLimitReached}
+                  onClick={() => handleToggleChapter(chapter)}
+                  className={`max-w-full px-3 py-2 rounded-xl border text-left text-xs font-medium transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${
+                    isSelected
+                      ? mode === 'single'
+                        ? 'border-indigo-600 bg-indigo-600 text-white shadow-2xs'
+                        : 'border-violet-600 bg-violet-600 text-white shadow-2xs'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/40 hover:text-indigo-700'
+                  }`}
+                >
+                  {chapter}
+                </button>
+              );
+            })}
           </div>
-          <div className="space-y-2">
-            {batchChapters.map((chap, idx) => (
-              <div key={idx} className="flex items-center gap-2">
-                <span className="text-xs font-bold text-slate-400 w-6 text-right shrink-0">
-                  #{idx + 1}
-                </span>
-                <input
-                  type="text"
-                  value={chap}
-                  disabled={isGenerating}
-                  onChange={(e) => handleUpdateBatchChapter(idx, e.target.value)}
-                  className="flex-1 p-2.5 bg-white border border-slate-300 rounded-xl text-xs text-slate-800 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
-                />
-                {batchChapters.length > 1 && (
-                  <button
-                    type="button"
-                    disabled={isGenerating}
-                    onClick={() => handleRemoveBatchChapter(idx)}
-                    aria-label={`Xóa chương ${idx + 1}`}
-                    className="p-2 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[18px]">delete</span>
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+        ) : (
+          <p className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-2.5 text-xs text-slate-500">
+            Chưa có danh sách chương cho {resolvedSubject || 'môn học này'} · {grade}. Hãy chọn môn hoặc lớp khác.
+          </p>
+        )}
+      </div>
 
       {/* Matrix Summary + Generate Action */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">
