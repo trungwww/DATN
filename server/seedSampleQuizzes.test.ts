@@ -1,10 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildAllSampleQuizzes } from './seedSampleQuizzes';
-import { SAMPLE_GRADES, SAMPLE_SETS_PER_PAIR, SAMPLE_SUBJECTS } from './samples/types';
+import {
+  getSampleSetLayout,
+  HIGH_SCHOOL_GRADES,
+  HIGH_SCHOOL_SUBJECTS,
+  MIDDLE_SCHOOL_GRADES,
+  MIDDLE_SCHOOL_SUBJECTS,
+  SAMPLE_LEVELS,
+  SampleGrade,
+} from './samples/types';
 import {
   getSampleGradeAliases,
   getSampleSubjectAliases,
+  getSubjectsForGrade,
+  isSubjectAvailableForGrade,
   normalizeSampleGrade,
   normalizeSampleSubject,
 } from '../src/utils/sampleQuizCatalog';
@@ -14,37 +24,48 @@ test('catalog filters normalize subject and grade aliases to seeded values', () 
   assert.equal(normalizeSampleSubject('LÝ'), 'Lí');
   assert.equal(normalizeSampleSubject('Ngữ văn'), 'Văn');
   assert.equal(normalizeSampleSubject('Anh'), 'Tiếng Anh');
+  assert.equal(normalizeSampleSubject('KHTN'), 'Khoa học tự nhiên');
+  assert.equal(normalizeSampleSubject('Giáo dục công dân'), 'GDCD');
   assert.equal(normalizeSampleGrade('10'), 'Lớp 10');
   assert.equal(normalizeSampleGrade('LOP 12'), 'Lớp 12');
+  assert.equal(normalizeSampleGrade('lop 7'), 'Lớp 7');
   assert.ok(getSampleSubjectAliases('Vật lí').includes('Lí'));
   assert.ok(getSampleGradeAliases('Lớp 11').includes('11'));
 });
 
-test('buildAllSampleQuizzes generates 120 valid quizzes (8 subjects x 3 grades x 5 sets)', () => {
+test('subjects depend on the selected level', () => {
+  assert.deepEqual(SAMPLE_LEVELS.map((level) => level.id), ['cap-3', 'cap-2']);
+  assert.deepEqual([...getSubjectsForGrade('Lớp 11')], [...HIGH_SCHOOL_SUBJECTS]);
+  assert.deepEqual([...getSubjectsForGrade('Lớp 8')], [...MIDDLE_SCHOOL_SUBJECTS]);
+  assert.equal(isSubjectAvailableForGrade('Khoa học tự nhiên', 'Lớp 10'), false);
+  assert.equal(isSubjectAvailableForGrade('Lí', 'Lớp 9'), false);
+  assert.equal(isSubjectAvailableForGrade('KHTN', 'Lớp 6'), true);
+  assert.deepEqual([...getSubjectsForGrade('Lớp 5')], []);
+});
+
+test('buildAllSampleQuizzes generates valid quizzes for every level', () => {
   const quizzes = buildAllSampleQuizzes();
-  assert.equal(
-    quizzes.length,
-    SAMPLE_SUBJECTS.length * SAMPLE_GRADES.length * SAMPLE_SETS_PER_PAIR
-  );
-  assert.equal(quizzes.length, 120);
+  const expected =
+    HIGH_SCHOOL_SUBJECTS.length * HIGH_SCHOOL_GRADES.length * 5 +
+    MIDDLE_SCHOOL_SUBJECTS.length * MIDDLE_SCHOOL_GRADES.length * 3;
+  assert.equal(quizzes.length, expected);
 
   const ids = new Set<string>();
   for (const quiz of quizzes) {
     assert.equal(ids.has(quiz.id), false, `Duplicate quiz id: ${quiz.id}`);
     ids.add(quiz.id);
 
+    const layout = getSampleSetLayout(quiz.grade as SampleGrade);
+    const total = layout.comprehension + layout.application + layout.advancedApplication;
     assert.equal(quiz.isSample, true);
     assert.equal(quiz.isPublic, true);
-    assert.equal(quiz.questions.length, 20, `${quiz.id} must have 20 questions`);
-    assert.equal(quiz.totalQuestions, 20);
+    assert.equal(quiz.questions.length, total, `${quiz.id} must have ${total} questions`);
+    assert.equal(quiz.totalQuestions, total);
 
-    const comp = quiz.questions.filter((q) => q.cognitiveLevel === 'comprehension').length;
-    const app = quiz.questions.filter((q) => q.cognitiveLevel === 'application').length;
-    const adv = quiz.questions.filter((q) => q.cognitiveLevel === 'advancedApplication').length;
-
-    assert.equal(comp, 5, `${quiz.id} must have 5 comprehension questions`);
-    assert.equal(app, 10, `${quiz.id} must have 10 application questions`);
-    assert.equal(adv, 5, `${quiz.id} must have 5 advancedApplication questions`);
+    const count = (level: string) => quiz.questions.filter((q) => q.cognitiveLevel === level).length;
+    assert.equal(count('comprehension'), layout.comprehension, `${quiz.id} comprehension count`);
+    assert.equal(count('application'), layout.application, `${quiz.id} application count`);
+    assert.equal(count('advancedApplication'), layout.advancedApplication, `${quiz.id} advanced count`);
 
     const questionTexts = new Set<string>();
     for (const q of quiz.questions) {
@@ -53,6 +74,16 @@ test('buildAllSampleQuizzes generates 120 valid quizzes (8 subjects x 3 grades x
       assert.equal(optionTexts.size, 4, `${quiz.id} Q${q.questionNumber} has duplicate options`);
       assert.ok(['A', 'B', 'C', 'D'].includes(q.correctAnswer));
       assert.ok(q.explanation.trim().length > 0);
+      for (const option of q.options) {
+        if (option.key === q.correctAnswer) {
+          assert.equal(option.rationale, undefined, `${quiz.id} Q${q.questionNumber} correct option has a rationale`);
+        } else {
+          assert.ok(
+            (option.rationale || '').trim().length > 0,
+            `${quiz.id} Q${q.questionNumber} option ${option.key} lacks a wrong-answer rationale`
+          );
+        }
+      }
       assert.equal(
         questionTexts.has(q.questionText),
         false,
@@ -62,16 +93,29 @@ test('buildAllSampleQuizzes generates 120 valid quizzes (8 subjects x 3 grades x
     }
   }
 
-  for (const subject of SAMPLE_SUBJECTS) {
-    for (const grade of SAMPLE_GRADES) {
-      const pairQuizzes = quizzes.filter(
-        (quiz) => quiz.subject === subject && quiz.grade === grade
-      );
-      assert.equal(
-        pairQuizzes.length,
-        SAMPLE_SETS_PER_PAIR,
-        `${subject} ${grade} must contain five sample quizzes`
-      );
+  for (const level of SAMPLE_LEVELS) {
+    for (const grade of level.grades) {
+      const gradeQuizzes = quizzes.filter((quiz) => quiz.grade === grade);
+      const subjects = new Set(gradeQuizzes.map((quiz) => quiz.subject));
+      assert.deepEqual([...subjects].sort(), [...level.subjects].sort(), `${grade} subjects`);
+      for (const subject of level.subjects) {
+        const pair = gradeQuizzes.filter((quiz) => quiz.subject === subject);
+        assert.equal(pair.length, getSampleSetLayout(grade).setsPerPair, `${subject} ${grade} set count`);
+      }
     }
+  }
+
+  const primeQuestion = quizzes
+    .find((quiz) => quiz.id === 'sample-toan-6-01')
+    ?.questions.find((q) => q.questionText === 'Số nào sau đây là số nguyên tố?');
+  assert.ok(primeQuestion, 'sample-toan-6-01 must contain the prime-number example');
+  const optionOne = primeQuestion.options.find((option) => option.text === '1');
+  assert.match(optionOne?.rationale || '', /không phải số nguyên tố/);
+
+  for (const grade of MIDDLE_SCHOOL_GRADES) {
+    const texts = quizzes
+      .filter((quiz) => quiz.grade === grade)
+      .flatMap((quiz) => quiz.questions.map((q) => `${quiz.subject}|${q.questionText}`));
+    assert.equal(new Set(texts).size, texts.length, `${grade} has repeated questions across sets`);
   }
 });

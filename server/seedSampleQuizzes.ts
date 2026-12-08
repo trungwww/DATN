@@ -2,13 +2,17 @@ import { QuizSet } from '../src/types';
 import { generateHumanitiesQuestions } from './samples/humanitiesBank';
 import { generateEnglishQuestions } from './samples/englishBank';
 import { generateStemQuestions } from './samples/stemBank';
+import { generateMiddleSchoolQuestions } from './samples/middleSchool';
 import {
   buildSampleQuizSet,
   getSampleSetLayout,
-  HIGH_SCHOOL_GRADES,
-  HIGH_SCHOOL_SUBJECTS,
   HighSchoolGrade,
   HighSchoolSubject,
+  isMiddleSchoolGrade,
+  MiddleSchoolSubject,
+  SAMPLE_LEVELS,
+  SampleGrade,
+  SampleSubject,
 } from './samples/types';
 import { initializeStorage, insertSampleQuizzesIfEmpty } from './storage';
 
@@ -26,14 +30,27 @@ function generateHighSchoolQuestions(
   return generateHumanitiesQuestions(subject, grade, setNumber);
 }
 
+function generateQuestionsForPair(
+  subject: SampleSubject,
+  grade: SampleGrade,
+  setNumber: number
+) {
+  if (isMiddleSchoolGrade(grade)) {
+    return generateMiddleSchoolQuestions(subject as MiddleSchoolSubject, grade, setNumber);
+  }
+  return generateHighSchoolQuestions(subject as HighSchoolSubject, grade, setNumber);
+}
+
 export function buildAllSampleQuizzes(): QuizSet[] {
   const quizzes: QuizSet[] = [];
-  for (const subject of HIGH_SCHOOL_SUBJECTS) {
-    for (const grade of HIGH_SCHOOL_GRADES) {
-      const { setsPerPair } = getSampleSetLayout(grade);
-      for (let setNumber = 1; setNumber <= setsPerPair; setNumber++) {
-        const rawQuestions = generateHighSchoolQuestions(subject, grade, setNumber);
-        quizzes.push(buildSampleQuizSet(subject, grade, setNumber, rawQuestions));
+  for (const level of SAMPLE_LEVELS) {
+    for (const subject of level.subjects) {
+      for (const grade of level.grades) {
+        const { setsPerPair } = getSampleSetLayout(grade);
+        for (let setNumber = 1; setNumber <= setsPerPair; setNumber++) {
+          const rawQuestions = generateQuestionsForPair(subject, grade, setNumber);
+          quizzes.push(buildSampleQuizSet(subject, grade, setNumber, rawQuestions));
+        }
       }
     }
   }
@@ -49,6 +66,7 @@ export async function seedSampleQuizzes(): Promise<number> {
   return inserted;
 }
 
+// Allow running standalone: npx tsx server/seedSampleQuizzes.ts
 const isDirectExecution =
   typeof process !== 'undefined' &&
   Array.isArray(process.argv) &&
