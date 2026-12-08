@@ -4,6 +4,7 @@ import { generatePracticeQuestionsApi } from '../services/api';
 import { MathText } from './MathText';
 import { TikzPreview } from './TikzPreview';
 import { QuestionDiagram } from './QuestionDiagram';
+import { OptionExplanations } from './OptionExplanations';
 
 interface PracticeModalProps {
   knowledgeUnitName: string;
@@ -247,6 +248,10 @@ export const PracticeModal: React.FC<PracticeModalProps> = ({
                   <p className="text-slate-600 leading-relaxed">
                     <MathText text={currentQ.explanation} />
                   </p>
+                  <OptionExplanations
+                    question={currentQ}
+                    selectedKey={selectedAnswers[currentQ.id]}
+                  />
                 </div>
               )}
             </div>

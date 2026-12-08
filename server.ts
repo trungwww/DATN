@@ -1089,12 +1089,12 @@ async function startServer() {
 
   app.post('/api/admin/draft-questions/:id/approve', async (req, res) => {
     try {
-      const ok = await approveDraftQuestion(req.params.id);
-      if (!ok) {
+      const result = await approveDraftQuestion(req.params.id);
+      if (!result) {
         res.status(404).json({ error: 'Không tìm thấy câu hỏi cần duyệt.' });
         return;
       }
-      res.json({ ok: true });
+      res.json({ ok: true, publishedQuizId: result.publishedQuizId });
     } catch (error) {
       console.error('[QuizAI][admin-draft-approve] Error:', error);
       res.status(500).json({ error: 'Không thể duyệt câu hỏi.' });

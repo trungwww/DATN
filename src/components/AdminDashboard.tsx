@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AdminAttemptStats,
   AdminDraftQuestion,
@@ -34,6 +34,7 @@ import { AdminUserList } from './AdminUserList';
 type AdminTab = 'overview' | 'guests' | 'drafts' | 'users' | 'quizzes' | 'attempts';
 
 const GUEST_PAGE_SIZE = 20;
+const AUTO_SYNC_INTERVAL_MS = 60_000;
 
 const TABS: { id: AdminTab; label: string }[] = [
   { id: 'overview', label: 'Tổng quan' },
@@ -68,10 +69,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentAdminId, 
   const [isLoading, setIsLoading] = useState(true);
   const [isGuestPageLoading, setIsGuestPageLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const loadRequestIdRef = useRef(0);
+  const guestOffsetRef = useRef(0);
+  const busyIdRef = useRef<string | null>(null);
+  busyIdRef.current = busyId;
+  guestOffsetRef.current = guestPage.offset;
 
-  const loadDashboard = useCallback(async (guestOffset = 0) => {
-    setIsLoading(true);
-    setError(null);
+  const loadDashboard = useCallback(async (guestOffset = 0, silent = false) => {
+    const requestId = ++loadRequestIdRef.current;
+    if (!silent) {
+      setIsLoading(true);
+      setError(null);
+    }
     try {
       const [overviewData, guestData, draftData, userData, quizData, attemptData] =
         await Promise.all([
@@ -82,21 +91,57 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentAdminId, 
           listAdminQuizStatsApi(),
           listAdminAttemptsApi(),
         ]);
+      // A newer load or a pending mutation owns the state; drop this stale response.
+      if (requestId !== loadRequestIdRef.current) return;
+      if (
+        guestData.total > 0 &&
+        guestData.guests.length === 0 &&
+        guestOffset >= guestData.total
+      ) {
+        const lastOffset = Math.max(
+          0,
+          Math.floor((guestData.total - 1) / GUEST_PAGE_SIZE) * GUEST_PAGE_SIZE
+        );
+        setGuestPage(await listAdminGuestsApi({ limit: GUEST_PAGE_SIZE, offset: lastOffset }));
+      } else {
+        setGuestPage(guestData);
+      }
       setOverview(overviewData);
-      setGuestPage(guestData);
       setDraftQuestions(draftData);
       setUsers(userData);
       setQuizzes(quizData);
       setAttempts(attemptData);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Không thể tải dữ liệu quản trị.');
+      if (requestId !== loadRequestIdRef.current) return;
+      if (!silent) {
+        setError(cause instanceof Error ? cause.message : 'Không thể tải dữ liệu quản trị.');
+      }
     } finally {
-      setIsLoading(false);
+      if (!silent && requestId === loadRequestIdRef.current) setIsLoading(false);
     }
   }, []);
 
+  const syncAfterMutation = useCallback(() => {
+    void loadDashboard(guestOffsetRef.current, true);
+  }, [loadDashboard]);
+
   useEffect(() => {
     void loadDashboard(0);
+  }, [loadDashboard]);
+
+  useEffect(() => {
+    const syncIfIdle = () => {
+      if (document.visibilityState !== 'visible' || busyIdRef.current) return;
+      void loadDashboard(guestOffsetRef.current, true);
+    };
+    const intervalId = window.setInterval(syncIfIdle, AUTO_SYNC_INTERVAL_MS);
+    window.addEventListener('focus', syncIfIdle);
+    document.addEventListener('visibilitychange', syncIfIdle);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', syncIfIdle);
+      document.removeEventListener('visibilitychange', syncIfIdle);
+    };
   }, [loadDashboard]);
 
   const handleGuestPageChange = async (nextOffset: number) => {
@@ -119,6 +164,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentAdminId, 
     const nextBlocked = !guest.isBlocked;
     const prevPage = guestPage;
 
+    loadRequestIdRef.current += 1;
+
     setError(null);
     setBusyId(guest.guestId);
     setGuestPage((prev) => ({
@@ -137,6 +184,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentAdminId, 
           ? `Đã chặn phiên Guest #${guest.guestId.slice(0, 8)}.`
           : `Đã bỏ chặn phiên Guest #${guest.guestId.slice(0, 8)}.`
       );
+      syncAfterMutation();
     } catch (cause) {
       setGuestPage(prevPage);
       setError(cause instanceof Error ? cause.message : 'Không thể cập nhật trạng thái Guest.');
@@ -151,6 +199,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentAdminId, 
     const nowIso = new Date().toISOString();
 
     // Optimistic UI update so Admin sees the status change immediately without reloading
+    loadRequestIdRef.current += 1;
     setError(null);
     setBusyId(item.id);
     setDraftQuestions((prev) =>
@@ -167,8 +216,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentAdminId, 
     }
 
     try {
-      await approveDraftQuestionApi(item.id);
-      setActionMessage('Đã duyệt câu hỏi (Published) và đưa vào kho công khai.');
+      const { publishedQuizId } = await approveDraftQuestionApi(item.id);
+      if (publishedQuizId) {
+        setQuizzes((prev) =>
+          prev.map((q) => (q.id === publishedQuizId ? { ...q, isPublic: true } : q))
+        );
+        setActionMessage(
+          `Đã duyệt câu hỏi và công khai đề "${item.quizTitle}" trong kho đề thi.`
+        );
+      } else {
+        setActionMessage(
+          item.quizId
+            ? 'Đã duyệt câu hỏi. Đề gốc thuộc phiên Guest hoặc đã bị xóa nên không được công khai.'
+            : 'Đã duyệt câu hỏi. Người tạo chưa lưu bộ đề nên chưa có đề để công khai.'
+        );
+      }
+      syncAfterMutation();
     } catch (cause) {
       setDraftQuestions(prevDrafts);
       setOverview(prevOverview);
@@ -183,6 +246,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentAdminId, 
     const prevOverview = overview;
 
     // Optimistic UI removal with rollback on failure
+    loadRequestIdRef.current += 1;
     setError(null);
     setBusyId(item.id);
     setDraftQuestions((prev) => prev.filter((q) => q.id !== item.id));
@@ -197,6 +261,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentAdminId, 
     try {
       await deleteDraftQuestionApi(item.id);
       setActionMessage('Đã xóa câu hỏi khỏi cơ sở dữ liệu.');
+      syncAfterMutation();
     } catch (cause) {
       setDraftQuestions(prevDrafts);
       setOverview(prevOverview);
@@ -208,7 +273,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentAdminId, 
 
   const handleToggleUserStatus = async (user: AdminUserStats) => {
     const nextStatus = user.status === 'banned' ? 'active' : 'banned';
+    if (
+      nextStatus === 'banned' &&
+      !window.confirm(
+        `Khóa tài khoản "${user.displayName}"? Người dùng sẽ bị đăng xuất khỏi mọi phiên đang mở.`
+      )
+    ) {
+      return;
+    }
     const prevUsers = users;
+
+    loadRequestIdRef.current += 1;
 
     setError(null);
     setBusyId(user.id);
@@ -223,6 +298,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentAdminId, 
           ? `Đã khóa tài khoản "${user.displayName}".`
           : `Đã mở khóa tài khoản "${user.displayName}".`
       );
+      syncAfterMutation();
     } catch (cause) {
       setUsers(prevUsers);
       setError(cause instanceof Error ? cause.message : 'Không thể cập nhật trạng thái tài khoản.');
@@ -234,6 +310,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentAdminId, 
   const updateVisibility = async (quiz: AdminQuizStats) => {
     const prevQuizzes = quizzes;
     const nextPublic = !quiz.isPublic;
+    loadRequestIdRef.current += 1;
     setError(null);
     setBusyId(quiz.id);
     setQuizzes((prev) =>
@@ -241,6 +318,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentAdminId, 
     );
     try {
       await setQuizVisibilityApi(quiz.id, nextPublic);
+      setActionMessage(
+        nextPublic
+          ? `Đã hiện đề "${quiz.title}" trong kho đề công khai.`
+          : `Đã ẩn đề "${quiz.title}" khỏi kho đề công khai.`
+      );
+      syncAfterMutation();
     } catch (cause) {
       setQuizzes(prevQuizzes);
       setError(cause instanceof Error ? cause.message : 'Không thể cập nhật trạng thái đề.');
@@ -250,13 +333,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentAdminId, 
   };
 
   const removeQuiz = async (quiz: AdminQuizStats) => {
+    const confirmed = window.confirm(
+      `Xóa vĩnh viễn đề "${quiz.title}"? Đề sẽ biến mất khỏi kho của người tạo và kho đề công khai; câu hỏi chờ duyệt của đề cũng bị xóa.`
+    );
+    if (!confirmed) return;
     const prevQuizzes = quizzes;
+    loadRequestIdRef.current += 1;
     setError(null);
     setBusyId(quiz.id);
     setQuizzes((prev) => prev.filter((q) => q.id !== quiz.id));
     try {
       await deleteQuizApi(quiz.id);
+      setDraftQuestions((prev) => prev.filter((q) => q.quizId !== quiz.id));
       setActionMessage(`Đã xóa đề "${quiz.title}".`);
+      syncAfterMutation();
     } catch (cause) {
       setQuizzes(prevQuizzes);
       setError(cause instanceof Error ? cause.message : 'Không thể xóa đề thi.');

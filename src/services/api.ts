@@ -54,6 +54,19 @@ function getGuestHeaders(extra: Record<string, string> = {}): Record<string, str
   return token ? { ...extra, 'X-Guest-Token': token } : { ...extra };
 }
 
+async function adminFetch(input: string, init?: RequestInit): Promise<Response> {
+  const res = await fetch(input, { cache: 'no-store', ...init });
+  if (res.status === 403 && window.location.pathname !== '/admin/login') {
+    const data: unknown = await res.clone().json().catch(() => null);
+    const code =
+      typeof data === 'object' && data !== null ? (data as Record<string, unknown>).code : null;
+    if (code === 'ADMIN_AUTH_REQUIRED' || code === 'ADMIN_FORBIDDEN') {
+      window.location.replace('/admin/login');
+    }
+  }
+  return res;
+}
+
 async function readApiError(res: Response, fallback: string): Promise<string> {
   const contentType = (res.headers.get('content-type') || '').toLowerCase();
   if (contentType.includes('application/json')) {
@@ -128,7 +141,7 @@ export async function loginAdminApi(email: string, password: string): Promise<Ac
 }
 
 export async function getAdminSessionApi(): Promise<AccountUser | null> {
-  const res = await fetch('/api/admin/session', { cache: 'no-store' });
+  const res = await adminFetch('/api/admin/session', { cache: 'no-store' });
   if (res.status === 401 || res.status === 403) return null;
   if (!res.ok) throw new Error(await readApiError(res, 'Không thể xác minh phiên quản trị.'));
   const data = (await res.json()) as { user: AccountUser; isAdmin: boolean };
@@ -136,7 +149,7 @@ export async function getAdminSessionApi(): Promise<AccountUser | null> {
 }
 
 export async function logoutAdminApi(): Promise<void> {
-  const res = await fetch('/api/admin/logout', { method: 'POST' });
+  const res = await adminFetch('/api/admin/logout', { method: 'POST' });
   if (!res.ok) throw new Error(await readApiError(res, 'Không thể đăng xuất quản trị.'));
 }
 
@@ -295,7 +308,7 @@ export async function saveQuizApi(quizSet: QuizSet): Promise<QuizSet> {
 }
 
 export async function getAdminOverviewApi(): Promise<AdminOverview> {
-  const res = await fetch('/api/admin/stats');
+  const res = await adminFetch('/api/admin/stats');
   if (!res.ok) throw new Error(await readApiError(res, 'Không thể tải thống kê quản trị.'));
   const contentType = (res.headers.get('content-type') || '').toLowerCase();
   if (!contentType.includes('application/json')) {
@@ -308,7 +321,7 @@ export async function getAdminOverviewApi(): Promise<AdminOverview> {
 }
 
 export async function listAdminUsersApi(): Promise<AdminUserStats[]> {
-  const res = await fetch('/api/admin/users');
+  const res = await adminFetch('/api/admin/users');
   if (!res.ok) throw new Error(await readApiError(res, 'Không thể tải tài khoản.'));
   const data = (await res.json()) as { users: AdminUserStats[] };
   return data.users;
@@ -318,7 +331,7 @@ export async function setUserStatusApi(
   userId: string,
   status: 'active' | 'banned'
 ): Promise<void> {
-  const res = await fetch(`/api/admin/users/${encodeURIComponent(userId)}/status`, {
+  const res = await adminFetch(`/api/admin/users/${encodeURIComponent(userId)}/status`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ status }),
@@ -327,21 +340,21 @@ export async function setUserStatusApi(
 }
 
 export async function listAdminQuizStatsApi(): Promise<AdminQuizStats[]> {
-  const res = await fetch('/api/admin/quizzes-stats');
+  const res = await adminFetch('/api/admin/quizzes-stats');
   if (!res.ok) throw new Error(await readApiError(res, 'Không thể tải thống kê đề thi.'));
   const data = (await res.json()) as { quizzes: AdminQuizStats[] };
   return data.quizzes;
 }
 
 export async function listAdminAttemptsApi(): Promise<AdminAttemptStats[]> {
-  const res = await fetch('/api/admin/attempts');
+  const res = await adminFetch('/api/admin/attempts');
   if (!res.ok) throw new Error(await readApiError(res, 'Không thể tải lịch sử làm bài.'));
   const data = (await res.json()) as { attempts: AdminAttemptStats[] };
   return data.attempts;
 }
 
 export async function setQuizVisibilityApi(id: string, isPublic: boolean): Promise<void> {
-  const res = await fetch(`/api/admin/quizzes/${encodeURIComponent(id)}/visibility`, {
+  const res = await adminFetch(`/api/admin/quizzes/${encodeURIComponent(id)}/visibility`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ isPublic }),
@@ -350,7 +363,7 @@ export async function setQuizVisibilityApi(id: string, isPublic: boolean): Promi
 }
 
 export async function deleteQuizApi(id: string): Promise<void> {
-  const res = await fetch(`/api/admin/quizzes/${encodeURIComponent(id)}`, {
+  const res = await adminFetch(`/api/admin/quizzes/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   });
   if (!res.ok) throw new Error(await readApiError(res, 'Không thể xóa đề thi.'));
@@ -363,7 +376,7 @@ export async function listAdminGuestsApi(
   if (params.limit !== undefined) query.set('limit', String(params.limit));
   if (params.offset !== undefined) query.set('offset', String(params.offset));
   const qs = query.toString();
-  const res = await fetch(`/api/admin/guests${qs ? `?${qs}` : ''}`);
+  const res = await adminFetch(`/api/admin/guests${qs ? `?${qs}` : ''}`);
   if (!res.ok) throw new Error(await readApiError(res, 'Không thể tải danh sách khách.'));
   const data = (await res.json()) as AdminGuestPageResponse;
   return {
@@ -375,7 +388,7 @@ export async function listAdminGuestsApi(
 }
 
 export async function setGuestBlockedApi(guestId: string, isBlocked: boolean): Promise<void> {
-  const res = await fetch(`/api/admin/guests/${encodeURIComponent(guestId)}/block`, {
+  const res = await adminFetch(`/api/admin/guests/${encodeURIComponent(guestId)}/block`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ isBlocked }),
@@ -386,21 +399,25 @@ export async function setGuestBlockedApi(guestId: string, isBlocked: boolean): P
 export async function listAdminDraftQuestionsApi(
   status: 'draft' | 'approved' | 'all' = 'all'
 ): Promise<AdminDraftQuestion[]> {
-  const res = await fetch(`/api/admin/draft-questions?status=${encodeURIComponent(status)}`);
+  const res = await adminFetch(`/api/admin/draft-questions?status=${encodeURIComponent(status)}`);
   if (!res.ok) throw new Error(await readApiError(res, 'Không thể tải câu hỏi chờ duyệt.'));
   const data = (await res.json()) as { questions: AdminDraftQuestion[] };
   return data.questions;
 }
 
-export async function approveDraftQuestionApi(id: string): Promise<void> {
-  const res = await fetch(`/api/admin/draft-questions/${encodeURIComponent(id)}/approve`, {
+export async function approveDraftQuestionApi(
+  id: string
+): Promise<{ publishedQuizId: string | null }> {
+  const res = await adminFetch(`/api/admin/draft-questions/${encodeURIComponent(id)}/approve`, {
     method: 'POST',
   });
   if (!res.ok) throw new Error(await readApiError(res, 'Không thể duyệt câu hỏi.'));
+  const data = (await res.json().catch(() => ({}))) as { publishedQuizId?: string | null };
+  return { publishedQuizId: data.publishedQuizId ?? null };
 }
 
 export async function deleteDraftQuestionApi(id: string): Promise<void> {
-  const res = await fetch(`/api/admin/draft-questions/${encodeURIComponent(id)}`, {
+  const res = await adminFetch(`/api/admin/draft-questions/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   });
   if (!res.ok) throw new Error(await readApiError(res, 'Không thể xóa câu hỏi.'));

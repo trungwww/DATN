@@ -53,7 +53,10 @@ export const AdminGuestList: React.FC<AdminGuestListProps> = ({
                   <p className="font-mono text-xs font-bold text-slate-800">{guest.guestId}</p>
                   {guest.mergedUserId && (
                     <p className="mt-0.5 text-[11px] font-semibold text-emerald-700">
-                      Đã gộp vào User: {guest.mergedUserId.slice(0, 14)}...
+                      Đã gộp vào User:{' '}
+                      {guest.mergedUserName
+                        ? `${guest.mergedUserName}${guest.mergedUserEmail ? ` (${guest.mergedUserEmail})` : ''}`
+                        : `${guest.mergedUserId.slice(0, 14)}...`}
                     </p>
                   )}
                 </td>

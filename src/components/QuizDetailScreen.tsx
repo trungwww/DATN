@@ -7,6 +7,7 @@ import { PracticeModal } from './PracticeModal';
 import { MathText } from './MathText';
 import { TikzPreview } from './TikzPreview';
 import { QuestionDiagram } from './QuestionDiagram';
+import { OptionExplanations } from './OptionExplanations';
 import { normalizeQuizTitle } from '../utils/quizTitle';
 import {
   getDifficultyBadgeClasses,
@@ -424,7 +425,7 @@ export const QuizDetailScreen: React.FC<QuizDetailScreenProps> = ({
       {/* Question Cards List */}
       <div className="space-y-4">
         {filteredQuestions.map((question, index) => {
-          const isExpanded = !!expandedExplanations[question.id];
+          const isExpanded = expandedExplanations[question.id] !== false;
 
           return (
             <div
@@ -555,6 +556,7 @@ export const QuizDetailScreen: React.FC<QuizDetailScreenProps> = ({
                   <p className="text-slate-700 leading-relaxed text-sm">
                     <MathText text={question.explanation} />
                   </p>
+                  <OptionExplanations question={question} />
                   {question.source?.sourceText && (
                     <div className="mt-2 pt-2.5 border-t border-slate-200/80 text-xs text-amber-900 bg-amber-50/50 p-2.5 rounded-lg italic font-serif">
                       <strong className="font-sans not-italic text-amber-950 block mb-0.5">

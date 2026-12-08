@@ -13,6 +13,7 @@ import {
 import { findBestSourceChunk } from '../sourceMatcher';
 import { shuffleAnswerOptions } from '../questionOptionShuffler';
 import { getPyramidVolumeAnswerIssue } from '../questionGenerator';
+import { getBrokenDiagramIssue } from './diagramVerifier';
 
 export interface KnowledgeQuestionValidationResult {
   validQuestions: Question[];
@@ -150,11 +151,22 @@ export function validateSingleKnowledgeQuestion(
     ? getPyramidVolumeAnswerIssue(q.questionText, selectedOption.text)
     : undefined;
   if (pyramidVolumeIssue) issues.push(pyramidVolumeIssue);
+  const brokenDiagramIssue = getBrokenDiagramIssue(q);
+  if (brokenDiagramIssue) issues.push(brokenDiagramIssue);
 
   // 4. Explanation present & coherent
   const explanationMatchesSource = Boolean(q.explanation && q.explanation.trim().length >= 15);
   if (!explanationMatchesSource) {
     issues.push('Thiếu giải thích đáp án rõ ràng.');
+  }
+  const wrongOptionsMissingRationale = options
+    .filter((option) => option.key !== q.correctAnswer)
+    .filter((option) => (option.rationale || '').trim().length < 10)
+    .map((option) => option.key);
+  if (wrongOptionsMissingRationale.length > 0) {
+    issues.push(
+      `Thiếu giải thích vì sao phương án sai là sai (${wrongOptionsMissingRationale.join(', ')}).`
+    );
   }
 
   const matchedChunk = findBestSourceChunk(

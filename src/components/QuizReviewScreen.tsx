@@ -5,6 +5,7 @@ import { PracticeModal } from './PracticeModal';
 import { MathText } from './MathText';
 import { TikzPreview } from './TikzPreview';
 import { QuestionDiagram } from './QuestionDiagram';
+import { OptionExplanations } from './OptionExplanations';
 
 interface QuizReviewScreenProps {
   attempt: QuizAttempt;
@@ -271,6 +272,7 @@ export const QuizReviewScreen: React.FC<QuizReviewScreenProps> = ({
                 <p className="text-slate-700 leading-relaxed text-sm">
                   <MathText text={q.explanation} />
                 </p>
+                <OptionExplanations question={q} selectedKey={userAnswer} />
                 {q.source?.sourceText && (
                   <div className="mt-2 pt-2 border-t border-slate-200 text-xs text-amber-900 bg-amber-50/60 p-2.5 rounded-lg italic font-serif">
                     <strong className="font-sans not-italic text-amber-950 block mb-0.5">

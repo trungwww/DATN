@@ -3,6 +3,7 @@ import {
   ChapterDistribution,
   ExamMatrix,
   KnowledgePackage,
+  QuizOption,
   QuestionIllustration,
   Question,
 } from '../../src/types';
@@ -20,6 +21,28 @@ import {
 import { findBestSourceChunk } from '../sourceMatcher';
 import { sanitizeDiagramSvg } from '../svgSanitizer';
 import { detectRequireAllDiagrams } from './requestParser';
+import { verifyQuestionDiagrams } from './diagramVerifier';
+
+// Gemini emits structured fields alphabetically unless told otherwise, which made it draw the
+// SVG before writing the question and answer. Keep the figure last so it follows the content.
+const QUESTION_PROPERTY_ORDER = [
+  'question',
+  'options',
+  'correct_answer',
+  'explanation',
+  'difficulty',
+  'topic',
+  'chapter',
+  'section',
+  'knowledgeUnit',
+  'sourceText',
+  'generationReason',
+  'sourceRefId',
+  'diagramPlan',
+  'diagramSvg',
+  'tikz_code',
+  'illustration',
+];
 
 export function buildExactMatrixFromRequest(pkg: KnowledgePackage): ExamMatrix {
   const { difficulty, questionCount } = pkg.request;
@@ -82,7 +105,7 @@ interface RawGeneratedQuestionItem {
   question?: string;
   diagramPlan?: string;
   questionText?: string;
-  options?: { key?: string; text?: string }[];
+  options?: { key?: string; text?: string; rationale?: string }[];
   correct_answer?: string;
   correctAnswer?: string;
   explanation?: string;
@@ -188,18 +211,20 @@ function mapRawItemToQuestion(
 ): Question {
   const validKeys: ('A' | 'B' | 'C' | 'D')[] = ['A', 'B', 'C', 'D'];
   const rawOptions = Array.isArray(item.options) ? item.options : [];
-  const options = validKeys.map((k, kIdx) => {
-    const matched = rawOptions.find((o) => String(o?.key || '').toUpperCase() === k) || rawOptions[kIdx];
-    return {
-      key: k,
-      text: String(matched?.text || '').trim(),
-    };
-  });
-
   const rawAnswer = String(item.correct_answer || item.correctAnswer || 'A').trim().toUpperCase();
   const correctAnswer: 'A' | 'B' | 'C' | 'D' = validKeys.includes(rawAnswer as any)
     ? (rawAnswer as 'A' | 'B' | 'C' | 'D')
     : 'A';
+
+  const options: QuizOption[] = validKeys.map((k, kIdx) => {
+    const matched = rawOptions.find((o) => String(o?.key || '').toUpperCase() === k) || rawOptions[kIdx];
+    const rationale = String(matched?.rationale || '').trim();
+    return {
+      key: k,
+      text: String(matched?.text || '').trim(),
+      ...(k !== correctAnswer && rationale ? { rationale } : {}),
+    };
+  });
 
   const rawDiff = String(item.difficulty || 'medium').trim().toLowerCase();
   const difficulty: 'easy' | 'medium' | 'hard' =
@@ -509,7 +534,7 @@ QUY TẮC BẮT BUỘC:
     pkg.request.includeExplanation
       ? 'Bắt buộc cung cấp giải thích chi tiết (explanation) thống nhất với đáp án đúng và trích dẫn căn cứ.'
       : 'Cung cấp giải thích ngắn gọn (explanation) nêu rõ đáp án đúng dựa trên đoạn nào.'
-  }
+  } Mỗi phương án SAI phải có trường "rationale" (1-2 câu) giải thích cụ thể vì sao phương án đó sai hoặc học sinh hay nhầm ở đâu, theo nội dung chứ không tham chiếu chữ cái A/B/C/D; phương án đúng để "rationale" là chuỗi rỗng.
 7. Trường "sourceText" phải là đoạn nội dung nguyên văn (ít nhất 25 ký tự) trích trực tiếp từ tài liệu học tập làm căn cứ tạo câu hỏi.
 8. Trường "generationReason" phải giải thích ngắn gọn câu hỏi này kiểm tra đơn vị kiến thức nào và tại sao quan trọng (ít nhất 20 ký tự).
 9. Nếu bộ tài liệu có nguồn Web, trường "sourceRefId" phải là ID của nguồn được liệt kê ngay cạnh đơn vị kiến thức tương ứng; không chọn nguồn khác mục chỉ để điền ID.
@@ -519,12 +544,16 @@ QUY TẮC BẮT BUỘC:
       : 'Chỉ để diagramSvg null với câu lý thuyết không cần hình; không được bỏ hình ở câu hỏi yêu cầu quan sát hoặc suy luận không gian.'
   } Chỉ dùng dữ kiện có trong câu hỏi và tài liệu, không tự thêm điểm, quan hệ, kích thước hay giả thiết làm thay đổi đáp án. Với khối đa diện, khối tròn xoay và bài Oxyz, biểu diễn đúng quan hệ, tên đỉnh và đại lượng được nêu trong đề.
 YÊU CẦU KỸ THUẬT CHO TỪNG SVG:
-- Trước diagramSvg, điền diagramPlan bằng một bản thiết kế tọa độ ngắn gọn (tọa độ điểm, quan hệ thẳng hàng/vuông góc/đối xứng); chỉ nêu bố cục, không đưa suy luận hay giải thích dài.
+- Viết xong câu hỏi, 4 phương án, đáp án và lời giải TRƯỚC, sau đó mới thiết kế hình. Hình phải mô tả đúng tình huống của câu hỏi đã viết, không phải một hình chung chung của chủ đề.
+- diagramPlan gồm 3 phần ngắn: (1) "Nhãn bắt buộc": liệt kê đúng mọi điểm/linh kiện/chất/số liệu mà câu hỏi nêu và sẽ xuất hiện trên hình; (2) "Tọa độ": tọa độ pixel đã TÍNH cho từng điểm/linh kiện (ví dụ góc vuông tại A thì vectơ AB·AC = 0; điểm trên đường tròn tâm O bán kính r thì cách O đúng r; tỉ lệ độ dài theo số đo đề cho); (3) "Tự kiểm": xác nhận từng quan hệ trong đề đã thỏa trên tọa độ. Chỉ dùng đúng tọa độ trong diagramPlan khi viết SVG.
+- Hình chỉ được ghi dữ kiện mà đề đã cho. TUYỆT ĐỐI không ghi đáp án, kết quả tính toán hay số liệu, chất, linh kiện không có trong câu hỏi.
+- Tên điểm, ký hiệu linh kiện (R1, R2, Đ, K, A, V) và công thức hóa học trên hình phải viết giống hệt trong câu hỏi; chỉ số dưới dùng <tspan baseline-shift="sub" font-size="10">.
 - SVG tự chứa, luôn dùng viewBox="0 0 420 280". Tọa độ nét vẽ nằm trong vùng an toàn x=[40,380], y=[40,240]; để vùng ngoài cho nhãn, không cắt đỉnh, nét hoặc chữ.
 - Toán phẳng/không gian: cạnh thấy stroke="#0f172a" stroke-width="2"; cạnh khuất của hình chóp, lăng trụ, nón, trụ, cầu bắt buộc stroke-dasharray="5,5". Dấu góc vuông là ô vuông nhỏ đúng tại đỉnh.
 - Với hai góc nội tiếp cùng chắn cung BC, đặt bốn điểm trên đường tròn; hai đỉnh góc ở cùng phía dây BC, nối cả hai đỉnh với B và C, thể hiện hai góc bằng nhau (ví dụ ∠BEC và ∠BAC).
-- Vật lí: mạch điện phải kín; nguồn dùng một vạch dài và một vạch ngắn, điện trở mắc nối tiếp kín, ampe kế/vôn kế là vòng tròn A/V. Sơ đồ lực có marker mũi tên đúng chiều bắt đầu từ trọng tâm. Quang học có trục chính và thấu kính hội tụ/phân kỳ với ký hiệu hai đầu đúng.
-- Hóa học: thể hiện đúng dụng cụ và chiều ống dẫn/khí hoặc cấu tạo phân tử; vòng benzen là lục giác đều có vòng tròn/liên kết đôi bên trong; liên kết đơn/đôi/ba thẳng hàng. Xà phòng hóa chất béo + NaOH khi đun nóng tạo glycerol và muối natri của axit béo; phản ứng Tollens của glucose tạo bạc bám thành ống nghiệm; Fe + CuSO₄ tạo Cu đỏ nâu bám thanh sắt và FeSO₄ lục nhạt; trùng ngưng có tách phân tử nhỏ còn trùng hợp không tách sản phẩm phụ nhỏ.
+- Vật lí: mạch điện phải kín; nguồn dùng một vạch dài (cực +) và một vạch ngắn (cực −), điện trở là hình chữ nhật nhỏ, ampe kế/vôn kế là vòng tròn A/V. Cách mắc phải đúng như đề: nối tiếp là một vòng dây duy nhất đi qua lần lượt các phần tử; song song là hai nhánh có chung hai nút (vẽ chấm tròn tại nút). Ampe kế luôn nối tiếp với phần tử cần đo, vôn kế luôn mắc song song hai đầu phần tử cần đo. Sơ đồ lực: mũi tên bắt đầu tại điểm đặt, đúng phương/chiều, độ dài tỉ lệ độ lớn, trọng lực thẳng đứng hướng xuống, phản lực vuông góc mặt tiếp xúc. Quang học: vẽ trục chính, quang tâm O, tiêu điểm F và F' đối xứng qua O; tia qua O truyền thẳng, tia song song trục chính khúc xạ qua F' (hội tụ) hoặc có đường kéo dài qua F (phân kỳ); vị trí ảnh là giao điểm các tia đã vẽ.
+- Hóa học: công thức cấu tạo phải đủ hóa trị cho MỌI nguyên tử (C có 4 liên kết, N 3, O 2, H và halogen 1), số nguyên tử khớp công thức phân tử, liên kết đôi/ba đúng vị trí; vòng benzen là lục giác đều có vòng tròn hoặc 3 liên kết đôi xen kẽ. Sơ đồ thí nghiệm: đúng dụng cụ, ống dẫn khí đi từ bình phản ứng sang bình thu, thu khí đẩy nước chỉ với khí ít tan, khí nặng hơn không khí (M > 29) thì ngửa bình, nhẹ hơn thì úp bình; đèn cồn đặt dưới khi đề nói đun nóng. Hiện tượng: khí là bọt hoặc mũi tên đi lên, kết tủa lắng đáy, kim loại sinh ra bám bề mặt. Xà phòng hóa chất béo + NaOH khi đun nóng tạo glycerol và muối natri của axit béo; phản ứng Tollens của glucose tạo bạc bám thành ống nghiệm; Fe + CuSO₄ tạo Cu đỏ nâu bám thanh sắt và FeSO₄ lục nhạt; trùng ngưng có tách phân tử nhỏ còn trùng hợp không tách sản phẩm phụ nhỏ.
+- Ví dụ mẫu (mạch R1 nối tiếp R2, ampe kế đo dòng mạch chính, vôn kế đo hai đầu R2): diagramPlan "Nhãn: R1, R2, A, V, nguồn. Tọa độ: nguồn (80,140); dây trên y=80 từ x=80 đến 340; A tâm (130,80); R1 rect x=180-230 y=72-88; R2 rect x=260-310 y=72-88; dây phải x=340 từ y=80 xuống 200; dây dưới y=200 về x=80. V tâm (285,130) nối hai chấm nút (255,80) và (315,80). Tự kiểm: một vòng kín qua A, R1, R2; V song song đúng R2."
 - Sinh học: chu trình có mũi tên rõ; cấu trúc tế bào/nhiễm sắc thể/ADN cân đối, ADN là xoắn kép đối xứng; tháp sinh thái có tầng và nhãn rõ.
 - Nhãn điểm A, B, C, S, O... đặt lệch 12-16px ra ngoài đỉnh, theo hướng ngược tâm hình; không đè cạnh hoặc nằm trong góc hẹp. Nhãn phải nằm trong viewBox và dùng font-family="sans-serif" font-size="14" font-weight="600" fill="#0f172a".
 - Chỉ dùng phần tử SVG đơn giản (path, line, circle, rect, ellipse, polygon, polyline, text, g, defs, marker, gradient, stop). Không dùng image, tài nguyên/liên kết ngoài, script, style hoặc animation.
@@ -556,11 +585,12 @@ YÊU CẦU SỐ LƯỢNG VÀ ĐỘ KHÓ:
 ${slotSpecText}
 ${excludeBlock}
 
-Trả về JSON array gồm đúng ${count} phần tử theo schema. Mỗi phần tử phải có các trường "question", "options" (đúng 4 phần tử), "correct_answer" (khóa A, B, C hoặc D), "explanation", "diagramPlan", "tikz_code" và "diagramSvg" (string nếu thuộc chế độ bắt buộc, nếu không có thể null), cùng metadata nguồn theo schema.`;
+Trả về JSON array gồm đúng ${count} phần tử theo schema. Mỗi phần tử phải có các trường "question", "options" (đúng 4 phần tử, mỗi phần tử có key, text, rationale), "correct_answer" (khóa A, B, C hoặc D), "explanation", "diagramPlan", "tikz_code" và "diagramSvg" (string nếu thuộc chế độ bắt buộc, nếu không có thể null), cùng metadata nguồn theo schema.`;
 
+  const expectsDiagrams = requireAllDiagrams || hasExplicitDiagramRequest;
   const rawItems = await callGeminiWithRetry<RawGeneratedQuestionItem[]>({
     step: options.targetSlots ? 'repair-questions' : 'generate-questions',
-    timeoutMs: 75000,
+    timeoutMs: expectsDiagrams ? 120000 : 75000,
     maxRetries: 3,
     fn: (ai, model) =>
       ai.models.generateContent({
@@ -568,7 +598,9 @@ Trả về JSON array gồm đúng ${count} phần tử theo schema. Mỗi phầ
         contents: prompt,
         config: {
           systemInstruction,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          thinkingConfig: {
+            thinkingLevel: expectsDiagrams ? ThinkingLevel.MEDIUM : ThinkingLevel.LOW,
+          },
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.ARRAY,
@@ -585,8 +617,10 @@ Trả về JSON array gồm đúng ${count} phần tử theo schema. Mỗi phầ
                     properties: {
                       key: { type: Type.STRING },
                       text: { type: Type.STRING },
+                      rationale: { type: Type.STRING },
                     },
-                    required: ['key', 'text'],
+                    propertyOrdering: ['key', 'text', 'rationale'],
+                    required: ['key', 'text', 'rationale'],
                   },
                 },
                 correct_answer: { type: Type.STRING },
@@ -613,6 +647,7 @@ Trả về JSON array gồm đúng ${count} phần tử theo schema. Mỗi phầ
                   },
                 },
               },
+              propertyOrdering: QUESTION_PROPERTY_ORDER,
               required: [
                 'question',
                 'options',
@@ -686,6 +721,19 @@ Trả về JSON array gồm đúng ${count} phần tử theo schema. Mỗi phầ
       }
     }
   }
+  const trustedIndexes = new Set(
+    questions.flatMap((question, index) => {
+      const fallbackSvg = hasDeterministicDiagramFallback(question.questionText)
+        ? sanitizeDiagramSvg(getMathIllustrationFallback(question.questionText)?.diagramSvg)
+        : null;
+      return fallbackSvg && question.diagramSvg === fallbackSvg ? [index] : [];
+    })
+  );
+  await verifyQuestionDiagrams(questions, pkg, {
+    requireAllDiagrams,
+    trustedIndexes,
+    attach: attachDiagramSvg,
+  });
   if (
     hasExplicitDiagramRequest &&
     !questions.some((question) => question.diagramSvg)

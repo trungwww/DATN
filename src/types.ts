@@ -5,6 +5,8 @@ export type QuizStyle = 'standard' | 'review' | 'deep_dive';
 export interface QuizOption {
   key: 'A' | 'B' | 'C' | 'D';
   text: string;
+  // Why this option is wrong; only set on incorrect options and travels with the option when shuffled.
+  rationale?: string;
 }
 
 // 25. DATABASE DESIGN & 8. SOURCE INDEX
@@ -402,8 +404,11 @@ export interface AdminGuestStats {
   lastActiveAt: string;
   generatedCount: number;
   dailyGeneratedCount: number;
+  visitCount: number;
   isBlocked: boolean;
   mergedUserId: string | null;
+  mergedUserName: string | null;
+  mergedUserEmail: string | null;
   userAgent: string;
   guest_id?: string;
   created_at?: string;
@@ -427,9 +432,14 @@ export interface AdminDraftQuestion {
   grade: string;
   chapter: string;
   difficulty: 'easy' | 'medium' | 'hard';
-  status: 'draft' | 'approved';
+  status: 'draft' | 'approved' | 'rejected';
   creatorType: 'user' | 'guest';
   creatorId: string;
+  creatorName: string | null;
+  creatorEmail: string | null;
+  origin: string;
+  sourceFileName: string | null;
+  reviewReason: string | null;
   question: Question;
   createdAt: string;
   approvedAt: string | null;
@@ -447,6 +457,7 @@ export interface AdminOverview {
   pendingDraftQuestions: number;
   totalQuizzes: number;
   totalAttempts: number;
+  todayAttempts: number;
   guestDailyTraffic: AdminGuestDailyPoint[];
 }
 
@@ -455,13 +466,45 @@ export interface AdminUserStats extends AccountUser {
   createdAt: string;
   lastLoginAt: string | null;
   createdQuizCount: number;
+  createdQuizCountToday: number;
+  aiRequestCount: number;
+  uploadedFileBytes: number | null;
+  activeSessionCount: number;
   attemptCount: number;
   averageScore: number | null;
+}
+
+export interface AdminUserSession {
+  id: string;
+  expiresAt: string;
+}
+
+export interface AdminUserAiRequest {
+  requestId: string;
+  createdAt: string;
+  topic: string;
+  subject: string;
+  origin: string;
+  fileName: string | null;
+  fileSizeBytes: number | null;
+  quizId: string | null;
+  quizTitle: string | null;
+}
+
+export interface AdminUserDetail {
+  user: AdminUserStats;
+  sessions: AdminUserSession[];
+  quizzes: AdminQuizStats[];
+  requests: AdminUserAiRequest[];
+  attempts: AdminAttemptStats[];
+  failedRequestHistoryAvailable: false;
 }
 
 export interface AdminQuizAttempt {
   id: string;
   participant: string;
+  userId: string | null;
+  quizId: string;
   score: number;
   correctCount: number;
   totalQuestions: number;
@@ -472,14 +515,39 @@ export interface AdminQuizAttempt {
 export interface AdminQuizStats extends PublicQuizSummary {
   isPublic: boolean;
   creator: string;
+  creatorId: string | null;
+  creatorEmail: string | null;
+  createdAt: string;
+  origin: string;
+  sourceFileName: string | null;
+  practiceAttemptCount: number;
+  reviewAttemptCount: number;
+  timedAttemptCount: number;
   averageScore: number | null;
   attempts: AdminQuizAttempt[];
 }
 
 export interface AdminAttemptStats extends AdminQuizAttempt {
+  visitorId: string | null;
   quizTitle: string;
   subject: string;
   grade: string;
+  mode: 'practice' | 'review' | 'timed';
+}
+
+export interface AdminAttemptQuestionDetail {
+  id: string;
+  number: number;
+  text: string;
+  options: { key: string; text: string }[];
+  selectedAnswer: string | null;
+  correctAnswer: string;
+  isCorrect: boolean;
+  explanation: string;
+}
+
+export interface AdminAttemptDetail extends AdminAttemptStats {
+  questions: AdminAttemptQuestionDetail[];
 }
 
 // 22. & 23. FORM ĐỀ THI GIẤY CHUẨN ĐỀ THI THẬT
