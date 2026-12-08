@@ -6,16 +6,72 @@ import {
   QuizSet,
 } from '../../src/types';
 import {
+  HIGH_SCHOOL_GRADES,
+  HIGH_SCHOOL_SUBJECTS,
+  MIDDLE_SCHOOL_GRADES,
+  MIDDLE_SCHOOL_SUBJECTS,
   SAMPLE_GRADES,
+  SAMPLE_LEVELS,
   SAMPLE_SUBJECTS,
+  HighSchoolGrade,
+  HighSchoolSubject,
+  MiddleSchoolGrade,
+  MiddleSchoolSubject,
   SampleGrade,
   SampleSubject,
 } from '../../src/utils/sampleQuizCatalog';
 
-export { SAMPLE_GRADES, SAMPLE_SUBJECTS };
-export type { SampleGrade, SampleSubject };
+export {
+  HIGH_SCHOOL_GRADES,
+  HIGH_SCHOOL_SUBJECTS,
+  MIDDLE_SCHOOL_GRADES,
+  MIDDLE_SCHOOL_SUBJECTS,
+  SAMPLE_GRADES,
+  SAMPLE_LEVELS,
+  SAMPLE_SUBJECTS,
+};
+export type {
+  HighSchoolGrade,
+  HighSchoolSubject,
+  MiddleSchoolGrade,
+  MiddleSchoolSubject,
+  SampleGrade,
+  SampleSubject,
+};
 
-export const SAMPLE_SETS_PER_PAIR = 5;
+export interface SampleSetLayout {
+  setsPerPair: number;
+  comprehension: number;
+  application: number;
+  advancedApplication: number;
+  recommendedMinutes: number;
+}
+
+export const HIGH_SCHOOL_SET_LAYOUT: SampleSetLayout = {
+  setsPerPair: 5,
+  comprehension: 5,
+  application: 10,
+  advancedApplication: 5,
+  recommendedMinutes: 30,
+};
+
+export const MIDDLE_SCHOOL_SET_LAYOUT: SampleSetLayout = {
+  setsPerPair: 3,
+  comprehension: 3,
+  application: 5,
+  advancedApplication: 2,
+  recommendedMinutes: 15,
+};
+
+export const SAMPLE_SETS_PER_PAIR = HIGH_SCHOOL_SET_LAYOUT.setsPerPair;
+
+export function isMiddleSchoolGrade(grade: SampleGrade): grade is MiddleSchoolGrade {
+  return (MIDDLE_SCHOOL_GRADES as readonly string[]).includes(grade);
+}
+
+export function getSampleSetLayout(grade: SampleGrade): SampleSetLayout {
+  return isMiddleSchoolGrade(grade) ? MIDDLE_SCHOOL_SET_LAYOUT : HIGH_SCHOOL_SET_LAYOUT;
+}
 
 const SUBJECT_SLUGS: Record<SampleSubject, string> = {
   Toán: 'toan',
@@ -26,9 +82,16 @@ const SUBJECT_SLUGS: Record<SampleSubject, string> = {
   Sử: 'su',
   Địa: 'dia',
   'Tiếng Anh': 'tieng-anh',
+  'Khoa học tự nhiên': 'khtn',
+  'Lịch sử và Địa lí': 'ls-dl',
+  GDCD: 'gdcd',
 };
 
 const GRADE_NUMBERS: Record<SampleGrade, string> = {
+  'Lớp 6': '6',
+  'Lớp 7': '7',
+  'Lớp 8': '8',
+  'Lớp 9': '9',
   'Lớp 10': '10',
   'Lớp 11': '11',
   'Lớp 12': '12',
@@ -38,6 +101,8 @@ export interface RawSampleQuestion {
   questionText: string;
   correctOption: string;
   distractors: [string, string, string];
+  // Same order as distractors; a generic reason derived from the explanation fills any gap.
+  distractorRationales?: [string, string, string];
   explanation: string;
   topic: string;
   cognitiveLevel: 'comprehension' | 'application' | 'advancedApplication';
@@ -66,10 +131,18 @@ export function buildQuestion(
   const correctIdx = rotated.indexOf(raw.correctOption);
   const correctAnswer = OPTION_KEYS[correctIdx >= 0 ? correctIdx : 0];
 
-  const options: QuizOption[] = OPTION_KEYS.map((key, idx) => ({
-    key,
-    text: rotated[idx],
-  }));
+  const rationaleByText = new Map(
+    raw.distractors.map((text, idx) => [
+      text,
+      raw.distractorRationales?.[idx]?.trim() ||
+        `Phương án này không đúng. ${raw.explanation}`,
+    ])
+  );
+  const options: QuizOption[] = OPTION_KEYS.map((key, idx) => {
+    const text = rotated[idx];
+    const rationale = text === raw.correctOption ? undefined : rationaleByText.get(text);
+    return rationale ? { key, text, rationale } : { key, text };
+  });
 
   const levelLabel =
     raw.cognitiveLevel === 'comprehension'
@@ -126,16 +199,23 @@ export function buildSampleQuizSet(
   const id = `sample-${subjectSlug}-${gradeNum}-0${setNumber}`;
   const title = `Đề luyện tập chuẩn số ${setNumber} - ${subject} ${gradeNum}`;
 
-  const comprehension = rawQuestions.filter((q) => q.cognitiveLevel === 'comprehension').slice(0, 5);
-  const application = rawQuestions.filter((q) => q.cognitiveLevel === 'application').slice(0, 10);
+  const layout = getSampleSetLayout(grade);
+  const total = layout.comprehension + layout.application + layout.advancedApplication;
+
+  const comprehension = rawQuestions
+    .filter((q) => q.cognitiveLevel === 'comprehension')
+    .slice(0, layout.comprehension);
+  const application = rawQuestions
+    .filter((q) => q.cognitiveLevel === 'application')
+    .slice(0, layout.application);
   const advanced = rawQuestions
     .filter((q) => q.cognitiveLevel === 'advancedApplication')
-    .slice(0, 5);
+    .slice(0, layout.advancedApplication);
 
   const ordered = [...comprehension, ...application, ...advanced];
-  if (ordered.length !== 20) {
+  if (ordered.length !== total) {
     throw new Error(
-      `Sample quiz ${id} expected 20 questions (5/10/5), got ${comprehension.length}/${application.length}/${advanced.length}`
+      `Sample quiz ${id} expected ${total} questions (${layout.comprehension}/${layout.application}/${layout.advancedApplication}), got ${comprehension.length}/${application.length}/${advanced.length}`
     );
   }
 
@@ -148,16 +228,16 @@ export function buildSampleQuizSet(
       {
         chapterId: `${id}-ch1`,
         chapterTitle: `Tổng hợp kiến thức trọng tâm ${subject} ${grade}`,
-        easy: 5,
-        medium: 10,
-        hard: 5,
-        total: 20,
+        easy: layout.comprehension,
+        medium: layout.application,
+        hard: layout.advancedApplication,
+        total,
       },
     ],
-    totalEasy: 5,
-    totalMedium: 10,
-    totalHard: 5,
-    grandTotal: 20,
+    totalEasy: layout.comprehension,
+    totalMedium: layout.application,
+    totalHard: layout.advancedApplication,
+    grandTotal: total,
   };
 
   return {
@@ -170,8 +250,8 @@ export function buildSampleQuizSet(
     attemptCount: 0,
     documentName: `Kho đề chuẩn ${subject} ${grade}`,
     createdAt: `2026-01-01T00:0${setNumber}:00.000Z`,
-    totalQuestions: 20,
-    recommendedMinutes: 30,
+    totalQuestions: total,
+    recommendedMinutes: layout.recommendedMinutes,
     difficulty: 'all',
     questionType: 'multiple_choice',
     quizStyle: 'standard',

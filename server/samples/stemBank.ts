@@ -1,4 +1,4 @@
-import { RawSampleQuestion, SampleGrade } from './types';
+import { RawSampleQuestion, HighSchoolGrade as SampleGrade } from './types';
 
 function uniqueDistractors(correct: string, candidates: string[]): [string, string, string] {
   const picked: string[] = [];

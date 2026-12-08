@@ -4,17 +4,17 @@ import { generateEnglishQuestions } from './samples/englishBank';
 import { generateStemQuestions } from './samples/stemBank';
 import {
   buildSampleQuizSet,
-  SAMPLE_GRADES,
-  SAMPLE_SETS_PER_PAIR,
-  SAMPLE_SUBJECTS,
-  SampleGrade,
-  SampleSubject,
+  getSampleSetLayout,
+  HIGH_SCHOOL_GRADES,
+  HIGH_SCHOOL_SUBJECTS,
+  HighSchoolGrade,
+  HighSchoolSubject,
 } from './samples/types';
 import { initializeStorage, insertSampleQuizzesIfEmpty } from './storage';
 
-function generateQuestionsForPair(
-  subject: SampleSubject,
-  grade: SampleGrade,
+function generateHighSchoolQuestions(
+  subject: HighSchoolSubject,
+  grade: HighSchoolGrade,
   setNumber: number
 ) {
   if (subject === 'Toán' || subject === 'Lí' || subject === 'Hóa' || subject === 'Sinh') {
@@ -28,10 +28,11 @@ function generateQuestionsForPair(
 
 export function buildAllSampleQuizzes(): QuizSet[] {
   const quizzes: QuizSet[] = [];
-  for (const subject of SAMPLE_SUBJECTS) {
-    for (const grade of SAMPLE_GRADES) {
-      for (let setNumber = 1; setNumber <= SAMPLE_SETS_PER_PAIR; setNumber++) {
-        const rawQuestions = generateQuestionsForPair(subject, grade, setNumber);
+  for (const subject of HIGH_SCHOOL_SUBJECTS) {
+    for (const grade of HIGH_SCHOOL_GRADES) {
+      const { setsPerPair } = getSampleSetLayout(grade);
+      for (let setNumber = 1; setNumber <= setsPerPair; setNumber++) {
+        const rawQuestions = generateHighSchoolQuestions(subject, grade, setNumber);
         quizzes.push(buildSampleQuizSet(subject, grade, setNumber, rawQuestions));
       }
     }
@@ -48,7 +49,6 @@ export async function seedSampleQuizzes(): Promise<number> {
   return inserted;
 }
 
-// Allow running standalone: npx tsx server/seedSampleQuizzes.ts
 const isDirectExecution =
   typeof process !== 'undefined' &&
   Array.isArray(process.argv) &&

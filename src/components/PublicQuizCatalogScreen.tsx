@@ -1,7 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { PublicQuizSummary } from '../types';
 import { listPublicQuizzesApi } from '../services/api';
-import { SAMPLE_GRADES, SAMPLE_SUBJECTS } from '../utils/sampleQuizCatalog';
+import {
+  getSubjectsForGrade,
+  isSubjectAvailableForGrade,
+  SAMPLE_LEVELS,
+} from '../utils/sampleQuizCatalog';
 import { getSubjectAccentClass, getSubjectBadgeClasses } from '../utils/subjectColors';
 
 interface PublicQuizCatalogScreenProps {
@@ -21,6 +25,15 @@ export const PublicQuizCatalogScreen: React.FC<PublicQuizCatalogScreenProps> = (
   const [quizzes, setQuizzes] = useState<PublicQuizSummary[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const availableSubjects = useMemo(() => (grade ? getSubjectsForGrade(grade) : []), [grade]);
+
+  const handleGradeChange = (nextGrade: string) => {
+    setGrade(nextGrade);
+    if (!nextGrade || !isSubjectAvailableForGrade(subject, nextGrade)) {
+      setSubject('');
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -82,25 +95,31 @@ export const PublicQuizCatalogScreen: React.FC<PublicQuizCatalogScreenProps> = (
 
       <div className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-3">
         <label className="space-y-1.5 text-xs font-semibold text-slate-600">
+          Lớp / cấp độ
+          <select
+            value={grade}
+            onChange={(event) => handleGradeChange(event.target.value)}
+            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+          >
+            <option value="">Tất cả lớp</option>
+            {SAMPLE_LEVELS.map((level) => (
+              <optgroup key={level.id} label={level.label}>
+                {level.grades.map((item) => <option key={item}>{item}</option>)}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+        <label className="space-y-1.5 text-xs font-semibold text-slate-600">
           Môn học
           <select
             value={subject}
             onChange={(event) => setSubject(event.target.value)}
-            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+            disabled={!grade}
+            title={grade ? undefined : 'Chọn lớp trước để lọc theo môn'}
+            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
           >
-            <option value="">Tất cả môn học</option>
-            {SAMPLE_SUBJECTS.map((item) => <option key={item}>{item}</option>)}
-          </select>
-        </label>
-        <label className="space-y-1.5 text-xs font-semibold text-slate-600">
-          Lớp / cấp độ
-          <select
-            value={grade}
-            onChange={(event) => setGrade(event.target.value)}
-            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800"
-          >
-            <option value="">Tất cả lớp</option>
-            {SAMPLE_GRADES.map((item) => <option key={item}>{item}</option>)}
+            <option value="">{grade ? 'Tất cả môn học' : 'Chọn lớp trước'}</option>
+            {availableSubjects.map((item) => <option key={item}>{item}</option>)}
           </select>
         </label>
         <label className="space-y-1.5 text-xs font-semibold text-slate-600">

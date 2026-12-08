@@ -1,4 +1,4 @@
-import { RawSampleQuestion, SampleGrade } from './types';
+import { RawSampleQuestion, HighSchoolGrade as SampleGrade } from './types';
 
 type HumanitiesBank = Record<
   'Văn' | 'Sử' | 'Địa' | 'GDCD',

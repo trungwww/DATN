@@ -1,4 +1,4 @@
-import { RawSampleQuestion, SampleGrade } from './types';
+import { RawSampleQuestion, HighSchoolGrade as SampleGrade } from './types';
 
 const STUDENTS = ['Linh', 'Minh', 'An', 'Mai', 'Nam'];
 const GROUPS = ['the students', 'the players', 'the children', 'the dancers', 'the volunteers'];

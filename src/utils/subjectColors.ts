@@ -22,6 +22,11 @@ const SUBJECT_PALETTES = [
     accent: 'bg-green-500',
   },
   {
+    match: /khoa\s*hoc\s*tu\s*nhien|\bkhtn\b/,
+    badge: 'bg-teal-50 text-teal-700 border-teal-200',
+    accent: 'bg-teal-500',
+  },
+  {
     match: /\btin(?:\s*hoc)?\b|cong nghe thong tin|mang may tinh|computer science|informatics|python/,
     badge: 'bg-cyan-50 text-cyan-700 border-cyan-200',
     accent: 'bg-cyan-500',
