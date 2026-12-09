@@ -19,6 +19,7 @@ import {
   AdminOverview,
   AdminQuizAttempt,
   AdminQuizStats,
+  AdminTodayQuizCreation,
   AdminUserStats,
   AdminUserAiRequest,
   AdminUserDetail,
@@ -84,6 +85,8 @@ interface AdminQuizRow extends QuizRow {
   creator: string;
   creator_id: string | null;
   creator_email: string | null;
+  guest_id?: string | null;
+  is_sample?: number | boolean;
   created_at: string;
   origin: string;
   source_file_name: string | null;
@@ -226,6 +229,13 @@ interface MemoryDraftQuestionRecord {
   reviewedAt: string | null;
 }
 
+interface MemoryPasswordResetRecord {
+  email: string;
+  codeHash: string;
+  expiresAtMs: number;
+  createdAtMs: number;
+}
+
 const memStore = {
   usersById: new Map<string, MemoryUserRecord>(),
   userIdByEmail: new Map<string, string>(),
@@ -239,6 +249,7 @@ const memStore = {
   visitors: new Map<string, MemoryVisitorRecord>(),
   guestSessions: new Map<string, MemoryGuestSessionRecord>(),
   draftQuestions: new Map<string, MemoryDraftQuestionRecord>(),
+  passwordResets: new Map<string, MemoryPasswordResetRecord>(),
 };
 
 let memoryMode = false;
@@ -750,6 +761,112 @@ export async function updateLastLogin(userId: string): Promise<void> {
   );
 }
 
+export async function accountExistsByEmail(email: string): Promise<boolean> {
+  if (isMemoryMode()) {
+    return memStore.userIdByEmail.has(email);
+  }
+  const [rows] = await getPool().execute<RowDataPacket[]>(
+    'SELECT id FROM quizai_users WHERE email = ? LIMIT 1',
+    [email]
+  );
+  return rows.length > 0;
+}
+
+export async function savePasswordResetCode(
+  email: string,
+  codeHash: string,
+  expiresAt: Date
+): Promise<void> {
+  if (isMemoryMode()) {
+    memStore.passwordResets.set(email, {
+      email,
+      codeHash,
+      expiresAtMs: expiresAt.getTime(),
+      createdAtMs: Date.now(),
+    });
+    return;
+  }
+
+  await getPool().execute(
+    `INSERT INTO quizai_password_resets (email, code_hash, expires_at, created_at)
+     VALUES (?, ?, ?, UTC_TIMESTAMP())
+     ON DUPLICATE KEY UPDATE
+       code_hash = VALUES(code_hash),
+       expires_at = VALUES(expires_at),
+       created_at = UTC_TIMESTAMP()`,
+    [email, codeHash, expiresAt]
+  );
+}
+
+export type PasswordResetLookup =
+  | { status: 'ok'; codeHash: string; expiresAt: Date }
+  | { status: 'missing' }
+  | { status: 'expired' };
+
+export async function getPasswordResetCode(email: string): Promise<PasswordResetLookup> {
+  if (isMemoryMode()) {
+    const record = memStore.passwordResets.get(email);
+    if (!record) return { status: 'missing' };
+    if (record.expiresAtMs <= Date.now()) {
+      memStore.passwordResets.delete(email);
+      return { status: 'expired' };
+    }
+    return {
+      status: 'ok',
+      codeHash: record.codeHash,
+      expiresAt: new Date(record.expiresAtMs),
+    };
+  }
+
+  const [rows] = await getPool().execute<RowDataPacket[]>(
+    `SELECT code_hash, expires_at FROM quizai_password_resets WHERE email = ? LIMIT 1`,
+    [email]
+  );
+  if (!rows.length) return { status: 'missing' };
+  const expiresAt =
+    rows[0].expires_at instanceof Date
+      ? rows[0].expires_at
+      : new Date(String(rows[0].expires_at));
+  if (Number.isNaN(expiresAt.getTime()) || expiresAt.getTime() <= Date.now()) {
+    await getPool().execute('DELETE FROM quizai_password_resets WHERE email = ?', [email]);
+    return { status: 'expired' };
+  }
+  return {
+    status: 'ok',
+    codeHash: String(rows[0].code_hash),
+    expiresAt,
+  };
+}
+
+export async function deletePasswordResetCode(email: string): Promise<void> {
+  if (isMemoryMode()) {
+    memStore.passwordResets.delete(email);
+    return;
+  }
+  await getPool().execute('DELETE FROM quizai_password_resets WHERE email = ?', [email]);
+}
+
+export async function updateAccountPasswordHash(
+  email: string,
+  passwordHash: string
+): Promise<boolean> {
+  const cleanedHash = passwordHash.trim();
+  if (isMemoryMode()) {
+    const userId = memStore.userIdByEmail.get(email);
+    if (!userId) return false;
+    const record = memStore.usersById.get(userId);
+    if (!record) return false;
+    record.passwordHash = cleanedHash;
+    return true;
+  }
+
+  const [result] = await getPool().execute<ResultSetHeader>(
+    'UPDATE quizai_users SET password_hash = ? WHERE email = ?',
+    [cleanedHash, email]
+  );
+  return Number(result.affectedRows || 0) > 0;
+}
+
 export async function getAccountForSession(tokenHash: string): Promise<AccountUser | null> {
   if (isMemoryMode()) {
     const session = memStore.sessions.get(tokenHash);
@@ -1066,9 +1183,119 @@ function buildDailyDateSeries(days: number): string[] {
   return result;
 }
 
+function formatTodayQuizCreation(entry: {
+  quizId: string;
+  quizTitle: string;
+  createdAt: string;
+  isSample: boolean;
+  userId: string | null;
+  guestId: string | null;
+  subject: string;
+  grade: string;
+  questionCount: number;
+  userDisplayName?: string | null;
+  userEmail?: string | null;
+}): AdminTodayQuizCreation {
+  if (entry.isSample) {
+    return {
+      quizId: entry.quizId,
+      quizTitle: entry.quizTitle,
+      createdAt: entry.createdAt,
+      creatorType: 'system',
+      creatorId: null,
+      creatorLabel: 'Hệ thống',
+      creatorEmail: null,
+      subject: entry.subject,
+      grade: entry.grade,
+      questionCount: entry.questionCount,
+    };
+  }
+  if (entry.userId) {
+    return {
+      quizId: entry.quizId,
+      quizTitle: entry.quizTitle,
+      createdAt: entry.createdAt,
+      creatorType: 'user',
+      creatorId: entry.userId,
+      creatorLabel: entry.userDisplayName?.trim() || 'Người dùng',
+      creatorEmail: entry.userEmail || null,
+      subject: entry.subject,
+      grade: entry.grade,
+      questionCount: entry.questionCount,
+    };
+  }
+  const guestShort = entry.guestId ? entry.guestId.slice(0, 8) : '????';
+  return {
+    quizId: entry.quizId,
+    quizTitle: entry.quizTitle,
+    createdAt: entry.createdAt,
+    creatorType: 'guest',
+    creatorId: entry.guestId,
+    creatorLabel: `Khách vãng lai (#${guestShort})`,
+    creatorEmail: null,
+    subject: entry.subject,
+    grade: entry.grade,
+    questionCount: entry.questionCount,
+  };
+}
+
+export async function listAdminTodayQuizCreations(): Promise<AdminTodayQuizCreation[]> {
+  const today = getTodayDateKey();
+
+  if (isMemoryMode()) {
+    return [...memStore.quizzes.values()]
+      .filter((q) => !q.isSample && q.createdAt.slice(0, 10) === today)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((entry) => {
+        const user = entry.userId ? memStore.usersById.get(entry.userId) : undefined;
+        return formatTodayQuizCreation({
+          quizId: entry.quiz.id,
+          quizTitle: entry.quiz.title,
+          createdAt: entry.createdAt,
+          isSample: entry.isSample,
+          userId: entry.userId,
+          guestId: entry.guestId || null,
+          subject: entry.subject,
+          grade: entry.grade,
+          questionCount: entry.quiz.questions.length,
+          userDisplayName: user?.user.displayName || null,
+          userEmail: user?.user.email || null,
+        });
+      });
+  }
+
+  const [rows] = await getPool().query<RowDataPacket[]>(
+    `SELECT q.id, q.payload, q.subject, q.grade, q.created_at, q.is_sample,
+            q.user_id, q.guest_id, u.display_name, u.email
+     FROM quizai_quizzes q
+     LEFT JOIN quizai_users u ON u.id = q.user_id
+     WHERE q.is_sample = FALSE AND LEFT(q.created_at, 10) = ?
+     ORDER BY q.created_at DESC`,
+    [today]
+  );
+
+  return rows.map((row) => {
+    const quiz = JSON.parse(String(row.payload)) as QuizSet;
+    return formatTodayQuizCreation({
+      quizId: String(row.id),
+      quizTitle: quiz.title,
+      createdAt: toIsoString(row.created_at),
+      isSample: Boolean(row.is_sample),
+      userId: row.user_id ? String(row.user_id) : null,
+      guestId: row.guest_id ? String(row.guest_id) : null,
+      subject: String(row.subject || 'Khác'),
+      grade: String(row.grade || 'Chưa phân loại'),
+      questionCount: quiz.questions?.length || 0,
+      userDisplayName: row.display_name ? String(row.display_name) : null,
+      userEmail: row.email ? String(row.email) : null,
+    });
+  });
+}
+
 export async function getAdminOverview(): Promise<AdminOverview> {
   const today = getTodayDateKey();
   const dateKeys = buildDailyDateSeries(14);
+  const todayQuizCreations = await listAdminTodayQuizCreations();
 
   if (isMemoryMode()) {
     let totalVisits = 0;
@@ -1142,6 +1369,7 @@ export async function getAdminOverview(): Promise<AdminOverview> {
       totalAttempts,
       todayAttempts,
       guestDailyTraffic,
+      todayQuizCreations,
     };
   }
 
@@ -1214,6 +1442,7 @@ export async function getAdminOverview(): Promise<AdminOverview> {
       totalAttempts,
       todayAttempts: Number(row.today_attempts || 0),
       guestDailyTraffic,
+      todayQuizCreations,
     };
   } catch (error) {
     throw classifyStorageError(
@@ -1423,6 +1652,16 @@ export async function listAdminQuizStats(): Promise<AdminQuizStats[]> {
             ? allQuizAttempts.reduce((sum, a) => sum + a.score, 0) / allQuizAttempts.length
             : null;
         const creatorRecord = entry.userId ? memStore.usersById.get(entry.userId) : undefined;
+        const creatorType = entry.isSample
+          ? 'system'
+          : entry.userId
+            ? 'user'
+            : entry.guestId
+              ? 'guest'
+              : 'system';
+        const guestLabel = entry.guestId
+          ? `Khách vãng lai (#${entry.guestId.slice(0, 8)})`
+          : 'Khách vãng lai';
         return {
           id: entry.quiz.id,
           title: entry.quiz.title,
@@ -1433,9 +1672,11 @@ export async function listAdminQuizStats(): Promise<AdminQuizStats[]> {
           attemptCount: entry.attemptCount,
           isPublic: entry.isPublic,
           creator: creatorRecord?.user.displayName
-            || (entry.isSample ? 'Hệ thống' : entry.guestId ? 'Khách vãng lai' : 'Không rõ'),
-          creatorId: entry.userId,
+            || (entry.isSample ? 'Hệ thống' : entry.guestId ? guestLabel : 'Không rõ'),
+          creatorId: entry.userId || entry.guestId || null,
           creatorEmail: creatorRecord?.user.email || null,
+          creatorType,
+          guestId: entry.guestId || null,
           createdAt: entry.createdAt,
           ...getQuizOrigin(entry.quiz, entry.knowledgePackageId
             ? memStore.knowledgePackages.get(entry.knowledgePackageId)
@@ -1451,11 +1692,11 @@ export async function listAdminQuizStats(): Promise<AdminQuizStats[]> {
 
   const [quizRows] = await getPool().query<AdminQuizRow[]>(
     `SELECT q.id, q.payload, q.subject, q.grade, q.is_public, q.attempt_count, q.created_at,
-       q.user_id AS creator_id, u.email AS creator_email,
+       q.user_id AS creator_id, q.guest_id, q.is_sample, u.email AS creator_email,
        COALESCE(
          u.display_name,
          CASE WHEN q.is_sample THEN 'Hệ thống'
-              WHEN q.guest_id IS NOT NULL THEN 'Khách vãng lai'
+              WHEN q.guest_id IS NOT NULL THEN CONCAT('Khách vãng lai (#', LEFT(q.guest_id, 8), ')')
               ELSE 'Không rõ' END
        ) AS creator,
        (SELECT COUNT(*) FROM quizai_attempts pa
@@ -1514,6 +1755,15 @@ export async function listAdminQuizStats(): Promise<AdminQuizStats[]> {
   }
   return quizRows.map((row) => {
     const quiz = JSON.parse(row.payload) as QuizSet;
+    const guestId = row.guest_id ? String(row.guest_id) : null;
+    const isSample = Boolean(row.is_sample);
+    const creatorType = isSample
+      ? 'system'
+      : row.creator_id
+        ? 'user'
+        : guestId
+          ? 'guest'
+          : 'system';
     return {
       id: row.id,
       title: quiz.title,
@@ -1524,8 +1774,10 @@ export async function listAdminQuizStats(): Promise<AdminQuizStats[]> {
       attemptCount: Number(row.attempt_count),
       isPublic: Boolean(row.is_public),
       creator: row.creator,
-      creatorId: row.creator_id ? String(row.creator_id) : null,
+      creatorId: row.creator_id ? String(row.creator_id) : guestId,
       creatorEmail: row.creator_email ? String(row.creator_email) : null,
+      creatorType,
+      guestId,
       createdAt: toIsoString(row.created_at),
       ...getQuizOrigin(quiz),
       practiceAttemptCount: Number(row.practice_attempt_count || 0),

@@ -110,20 +110,22 @@ export const Header: React.FC<HeaderProps> = ({
           >
             Bộ câu hỏi
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMenuOpen(false);
-              onNavigate('public-quizzes');
-            }}
-            className={`whitespace-nowrap shrink-0 rounded-xl px-3 py-2 transition-colors cursor-pointer ${
-              currentScreen === 'public-quizzes'
-                ? 'bg-indigo-50 text-indigo-700 font-semibold'
-                : 'text-slate-600 hover:bg-indigo-50/70 hover:text-indigo-700'
-            }`}
-          >
-            Kho đề thi
-          </button>
+          {currentUser && (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onNavigate('public-quizzes');
+              }}
+              className={`whitespace-nowrap shrink-0 rounded-xl px-3 py-2 transition-colors cursor-pointer ${
+                currentScreen === 'public-quizzes'
+                  ? 'bg-indigo-50 text-indigo-700 font-semibold'
+                  : 'text-slate-600 hover:bg-indigo-50/70 hover:text-indigo-700'
+              }`}
+            >
+              Kho đề thi
+            </button>
+          )}
           {currentUser && (
             <button
               type="button"
@@ -237,16 +239,18 @@ export const Header: React.FC<HeaderProps> = ({
               Kho tài liệu
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMenuOpen(false);
-              onNavigate('public-quizzes');
-            }}
-            className="text-left px-3 py-2.5 rounded-xl hover:bg-slate-50"
-          >
-            Kho đề thi
-          </button>
+          {currentUser && (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onNavigate('public-quizzes');
+              }}
+              className="text-left px-3 py-2.5 rounded-xl hover:bg-slate-50"
+            >
+              Kho đề thi
+            </button>
+          )}
           {currentUser?.role === 'admin' && (
             <button
               type="button"

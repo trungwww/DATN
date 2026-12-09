@@ -5,12 +5,15 @@ interface FooterProps {
   onNavigate: (screen: ScreenId) => void;
   onStartWorkspace: () => void;
   onOpenSampleModal?: () => void;
+  /** When false, hide links that require login (kho đề / ngân hàng). */
+  isAuthenticated?: boolean;
 }
 
 export const Footer: React.FC<FooterProps> = ({
   onNavigate,
   onStartWorkspace,
   onOpenSampleModal,
+  isAuthenticated = false,
 }) => {
   return (
     <footer className="border-t border-slate-200/80 bg-white mt-16">
@@ -60,13 +63,15 @@ export const Footer: React.FC<FooterProps> = ({
           >
             Tạo đề thi
           </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('public-quizzes')}
-            className="hover:text-indigo-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            Kho đề thi
-          </button>
+          {isAuthenticated && (
+            <button
+              type="button"
+              onClick={() => onNavigate('public-quizzes')}
+              className="hover:text-indigo-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Kho đề thi
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onNavigate('quiz-detail')}
@@ -74,13 +79,15 @@ export const Footer: React.FC<FooterProps> = ({
           >
             Bộ câu hỏi
           </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('library-history')}
-            className="hover:text-indigo-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            Kho tài liệu
-          </button>
+          {isAuthenticated && (
+            <button
+              type="button"
+              onClick={() => onNavigate('library-history')}
+              className="hover:text-indigo-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Kho tài liệu
+            </button>
+          )}
           {onOpenSampleModal && (
             <button
               type="button"

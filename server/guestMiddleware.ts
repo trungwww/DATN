@@ -145,6 +145,61 @@ export async function attachActorMiddleware(
   }
 }
 
+/**
+ * Guest policy:
+ * - Allowed: upload/process documents + generate quiz FROM uploaded document (quota).
+ * - Blocked: AI-request flow, question bank / sample / public catalog → requireRegisteredUser.
+ */
+export const GUEST_LOGIN_REQUIRED_MESSAGE =
+  'Khách vãng lai không dùng được tính năng yêu cầu AI hoặc ngân hàng câu hỏi. Vui lòng đăng nhập.';
+
+/**
+ * Require a registered (logged-in) user. Guests receive 403 LOGIN_REQUIRED.
+ * Use on AI-request, GDPT bank, samples, and public quiz-bank endpoints.
+ */
+export async function requireRegisteredUser(
+  req: ActorRequest,
+  res: express.Response,
+  next: express.NextFunction
+): Promise<void> {
+  try {
+    const actor = req.actor || (await resolveRequestActor(req, res));
+    req.actor = actor;
+
+    if (actor.type === 'user') {
+      next();
+      return;
+    }
+
+    if (actor.sessionInfo.isBlocked) {
+      res.status(403).json({
+        error:
+          'Phiên khách của bạn đã bị tạm khóa do dấu hiệu spam. Vui lòng đăng nhập hoặc liên hệ quản trị viên.',
+        code: 'GUEST_BLOCKED',
+      });
+      return;
+    }
+
+    res.status(403).json({
+      error: GUEST_LOGIN_REQUIRED_MESSAGE,
+      code: 'LOGIN_REQUIRED',
+      permissions: {
+        canUploadDocuments: true,
+        canGenerateFromDocument: true,
+        canUseAi: false,
+        canUseQuestionBank: false,
+      },
+    });
+  } catch (error) {
+    console.error('[QuizAI][require-registered-user] Error:', error);
+    res.status(500).json({ error: 'Không thể kiểm tra quyền truy cập.' });
+  }
+}
+
+/**
+ * Allow guests to generate quizzes from uploaded documents within daily quota.
+ * Still blocks blocked guest sessions.
+ */
 export async function enforceGuestGenerationQuota(
   req: ActorRequest,
   res: express.Response,
@@ -170,7 +225,7 @@ export async function enforceGuestGenerationQuota(
 
     if (actor.sessionInfo.dailyGeneratedCount >= GUEST_DAILY_GENERATION_LIMIT) {
       res.status(429).json({
-        error: `Bạn đã dùng hết ${GUEST_DAILY_GENERATION_LIMIT} lượt tạo đề miễn phí hôm nay cho Khách. Đăng nhập hoặc đăng ký tài khoản để tạo đề không giới hạn!`,
+        error: `Bạn đã dùng hết ${GUEST_DAILY_GENERATION_LIMIT} lượt tạo đề từ tài liệu hôm nay cho Khách. Đăng nhập để tạo đề không giới hạn!`,
         code: 'GUEST_RATE_LIMIT_EXCEEDED',
         dailyUsed: actor.sessionInfo.dailyGeneratedCount,
         dailyLimit: GUEST_DAILY_GENERATION_LIMIT,

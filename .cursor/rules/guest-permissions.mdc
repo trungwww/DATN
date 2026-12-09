@@ -1,0 +1,22 @@
+---
+description: Phân quyền khách vãng lai (guest) — tải tài liệu + tạo đề từ tài liệu; chặn AI request và ngân hàng câu hỏi
+alwaysApply: true
+---
+
+# Guest permission policy (QuizAI)
+
+## Được phép (guest)
+- Upload / extract / process tài liệu học tập: `/api/documents/*`
+- Tạo đề từ tài liệu đã tải: `/api/quizzes/generate` (có quota ngày, middleware `enforceGuestGenerationQuota`)
+- Đề/bài tạo bởi guest **phải được lưu trên server** (`saveGuestQuizDraft`, draft questions) để admin theo dõi
+
+## Không được phép (bắt buộc đăng nhập — `requireRegisteredUser`)
+- Tính năng yêu cầu AI: `/api/ai/*` (parse-request, build-knowledge, generate-from-knowledge, …)
+- Ngân hàng câu hỏi / kho đề: GDPT (`/api/ai/gdpt-generate`), `/api/quizzes/samples`, `/api/quizzes/public`
+
+## Admin
+- Overview phải có `todayQuizCreations`: danh sách đề tạo hôm nay kèm người tạo (user name/email hoặc guest id)
+
+## UI
+- Guest: mở tab tải tài liệu + nút tạo đề từ tài liệu; khóa tab AI / GDPT; ẩn kho đề
+- Không bỏ lưu server khi guest tạo đề thành công

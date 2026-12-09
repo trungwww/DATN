@@ -109,6 +109,15 @@ CREATE TABLE IF NOT EXISTS quizai_sessions (
     ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS quizai_password_resets (
+  email VARCHAR(191) NOT NULL,
+  code_hash CHAR(64) NOT NULL,
+  expires_at DATETIME NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (email),
+  KEY idx_quizai_password_reset_expiry (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Attempts keep a serialized quiz snapshot so existing rows remain compatible with optional diagramSvg.
 CREATE TABLE IF NOT EXISTS quizai_attempts (
   id VARCHAR(191) NOT NULL,

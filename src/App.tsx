@@ -403,8 +403,13 @@ function UserApp() {
     } else {
       try {
         savedQuiz = await saveGuestQuizDraftApi(quizWithMetadata);
-      } catch {
-        // Keep generated quiz in client state even if temporary server draft fails
+      } catch (error) {
+        // Keep generated quiz in client state, but surface that server save failed
+        setAccountDataError(
+          error instanceof Error
+            ? `Đề được tạo nhưng chưa lưu được lên máy chủ: ${error.message}`
+            : 'Đề được tạo nhưng chưa lưu được lên máy chủ.'
+        );
       }
       await refreshGuestQuota();
     }
@@ -469,9 +474,9 @@ function UserApp() {
     }
   };
 
-  const handleBrowsePublicQuizzes = () => {
+  const handleContinueAsGuest = () => {
     setGuestAccess(true);
-    setCurrentScreen('public-quizzes');
+    setCurrentScreen('upload');
     window.history.replaceState({}, '', '/');
   };
 
@@ -488,7 +493,7 @@ function UserApp() {
       return;
     }
     openGuestLoginPrompt(
-      'Đăng nhập để lưu bộ đề, lịch sử làm bài vào hồ sơ của bạn và tạo đề không giới hạn. Bài làm hiện tại sẽ không bị mất.'
+      'Đăng nhập để dùng yêu cầu AI, ngân hàng câu hỏi và lưu hồ sơ không giới hạn. Bài làm hiện tại sẽ không bị mất.'
     );
   };
 
@@ -698,6 +703,12 @@ function UserApp() {
       );
       return;
     }
+    if (!currentUser && screen === 'public-quizzes') {
+      openGuestLoginPrompt(
+        'Đăng nhập để dùng kho đề thi / ngân hàng câu hỏi. Khách vẫn có thể tải tài liệu và tạo đề từ tài liệu.'
+      );
+      return;
+    }
     if (screen === 'library-history') setLibraryInitialTab('documents');
     setCurrentScreen(screen);
   };
@@ -716,7 +727,7 @@ function UserApp() {
         onAuthenticated={handleAuthenticated}
         initialError={authError}
         onRetrySession={() => void checkCurrentSession()}
-        onBrowsePublicQuizzes={handleBrowsePublicQuizzes}
+        onBrowsePublicQuizzes={handleContinueAsGuest}
       />
     );
   }
@@ -934,6 +945,7 @@ function UserApp() {
         onNavigate={handleNavigateScreen}
         onStartWorkspace={handleStartWorkspace}
         onOpenSampleModal={() => setIsSampleModalOpen(true)}
+        isAuthenticated={!!currentUser}
       />
 
       {/* Sample Modal for Testing */}

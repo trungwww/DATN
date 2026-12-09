@@ -507,7 +507,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentAdminId, 
                           {quiz.subject}
                         </span>
                         <span>
-                          {quiz.grade} · {quiz.totalQuestions} câu · Người tạo: {quiz.creator}
+                          {quiz.grade} · {quiz.totalQuestions} câu · Người tạo:{' '}
+                          {quiz.creator}
+                          {quiz.creatorEmail ? ` (${quiz.creatorEmail})` : ''}
+                          {quiz.creatorType === 'guest' ? ' · Khách' : ''}
                         </span>
                       </div>
                       <p className="mt-2 text-xs text-slate-600">

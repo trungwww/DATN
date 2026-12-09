@@ -18,14 +18,19 @@ import { generateDocumentPrintHTML } from './server/documentPrintService';
 import { AiServiceError, getConfiguredApiKey } from './server/geminiClient';
 import {
   createAccountId,
+  createPasswordResetCode,
   createSessionToken,
   hashPassword,
+  hashResetCode,
   hashSessionToken,
   isValidEmail,
   normalizeEmail,
+  normalizePasswordInput,
+  PASSWORD_RESET_EXPIRY_MINUTES,
   SESSION_MAX_AGE_SECONDS,
   verifyPassword,
 } from './server/auth';
+import { isSmtpConfigured, sendPasswordResetCodeEmail } from './server/emailService';
 import {
   buildReviewQuizSet,
   QuizAttemptValidationError,
@@ -81,6 +86,11 @@ import {
   approveDraftQuestion,
   deleteDraftQuestion,
   setUserStatus,
+  accountExistsByEmail,
+  savePasswordResetCode,
+  getPasswordResetCode,
+  deletePasswordResetCode,
+  updateAccountPasswordHash,
   StorageError,
   classifyStorageError,
   verifyStorageConnection,
@@ -90,6 +100,7 @@ import {
   applyAdminAllowlistRole,
   attachActorMiddleware,
   enforceGuestGenerationQuota,
+  requireRegisteredUser,
   getGuestTokenFromRequest,
   isHttpsRequest,
   resolveRequestActor,
@@ -446,6 +457,12 @@ async function startServer() {
           dailyLimit: 999999,
           remainingToday: 999999,
           isBlocked: false,
+          permissions: {
+            canUploadDocuments: true,
+            canGenerateFromDocument: true,
+            canUseAi: true,
+            canUseQuestionBank: true,
+          },
         });
         return;
       }
@@ -457,6 +474,12 @@ async function startServer() {
         dailyLimit: GUEST_DAILY_GENERATION_LIMIT,
         remainingToday: Math.max(0, GUEST_DAILY_GENERATION_LIMIT - dailyUsed),
         isBlocked: actor.sessionInfo.isBlocked,
+        permissions: {
+          canUploadDocuments: true,
+          canGenerateFromDocument: true,
+          canUseAi: false,
+          canUseQuestionBank: false,
+        },
       });
     } catch (error) {
       console.error('[QuizAI][guest-status] Error:', error);
@@ -538,7 +561,8 @@ async function startServer() {
     }
 
     const email = typeof body.email === 'string' ? normalizeEmail(body.email) : '';
-    const password = typeof body.password === 'string' ? body.password : '';
+    const password =
+      typeof body.password === 'string' ? normalizePasswordInput(body.password) : '';
     const requestedName = typeof body.displayName === 'string' ? body.displayName.trim() : '';
     if (!isValidEmail(email)) {
       res.status(400).json({ error: 'Vui lòng nhập địa chỉ email hợp lệ.' });
@@ -595,7 +619,8 @@ async function startServer() {
     }
 
     const email = typeof body.email === 'string' ? normalizeEmail(body.email) : '';
-    const password = typeof body.password === 'string' ? body.password : '';
+    const password =
+      typeof body.password === 'string' ? normalizePasswordInput(body.password) : '';
     if (!isValidEmail(email) || password.length === 0 || password.length > 128) {
       res.status(401).json({ error: 'Email hoặc mật khẩu không chính xác.' });
       return;
@@ -641,6 +666,186 @@ async function startServer() {
     } catch (error) {
       console.error('[QuizAI][auth-login] Error:', error);
       res.status(500).json({ error: 'Không thể đăng nhập lúc này.' });
+    }
+  });
+
+  app.post('/api/auth/forgot-password', async (req, res) => {
+    const body: unknown = req.body;
+    if (!isObjectRecord(body)) {
+      res.status(400).json({ error: 'Yêu cầu không hợp lệ.' });
+      return;
+    }
+    const email = typeof body.email === 'string' ? normalizeEmail(body.email) : '';
+    if (!isValidEmail(email)) {
+      res.status(400).json({ error: 'Vui lòng nhập địa chỉ email hợp lệ.' });
+      return;
+    }
+
+    try {
+      const exists = await accountExistsByEmail(email);
+      if (!exists) {
+        res.status(404).json({
+          error: 'Email này chưa được đăng ký.',
+          code: 'EMAIL_NOT_FOUND',
+        });
+        return;
+      }
+
+      const code = createPasswordResetCode();
+      const expiresAt = new Date(
+        Date.now() + PASSWORD_RESET_EXPIRY_MINUTES * 60 * 1000
+      );
+      await savePasswordResetCode(email, hashResetCode(code), expiresAt);
+      const mail = await sendPasswordResetCodeEmail(
+        email,
+        code,
+        PASSWORD_RESET_EXPIRY_MINUTES
+      );
+
+      const payload: {
+        ok: true;
+        expiresInMinutes: number;
+        devCode?: string;
+      } = {
+        ok: true,
+        expiresInMinutes: PASSWORD_RESET_EXPIRY_MINUTES,
+      };
+      // Dev convenience when SMTP is not configured — never expose in production SMTP mode
+      if (!mail.delivered || !isSmtpConfigured()) {
+        payload.devCode = code;
+      }
+      res.json(payload);
+    } catch (error) {
+      console.error('[QuizAI][forgot-password] Error:', error);
+      res.status(500).json({ error: 'Không thể gửi mã đặt lại mật khẩu lúc này.' });
+    }
+  });
+
+  app.post('/api/auth/verify-reset-code', async (req, res) => {
+    const body: unknown = req.body;
+    if (!isObjectRecord(body)) {
+      res.status(400).json({ error: 'Yêu cầu không hợp lệ.' });
+      return;
+    }
+    const email = typeof body.email === 'string' ? normalizeEmail(body.email) : '';
+    const code = typeof body.code === 'string' ? body.code.trim() : '';
+    if (!isValidEmail(email) || !/^\d{6}$/.test(code)) {
+      res.status(400).json({
+        error: 'Email hoặc mã xác thực không hợp lệ.',
+        code: 'INVALID_INPUT',
+      });
+      return;
+    }
+
+    try {
+      const record = await getPasswordResetCode(email);
+      if (record.status === 'missing') {
+        res.status(400).json({
+          error: 'Không tìm thấy yêu cầu đặt lại mật khẩu. Vui lòng gửi lại mã.',
+          code: 'RESET_NOT_FOUND',
+        });
+        return;
+      }
+      if (record.status === 'expired') {
+        res.status(400).json({
+          error: 'Mã xác thực đã hết hạn. Vui lòng yêu cầu mã mới.',
+          code: 'RESET_CODE_EXPIRED',
+        });
+        return;
+      }
+
+      const expected = Buffer.from(record.codeHash, 'hex');
+      const actual = Buffer.from(hashResetCode(code), 'hex');
+      if (
+        expected.length !== actual.length ||
+        !timingSafeEqual(expected, actual)
+      ) {
+        res.status(400).json({
+          error: 'Mã xác thực không đúng.',
+          code: 'RESET_CODE_INVALID',
+        });
+        return;
+      }
+
+      res.json({ ok: true, email });
+    } catch (error) {
+      console.error('[QuizAI][verify-reset-code] Error:', error);
+      res.status(500).json({ error: 'Không thể kiểm tra mã xác thực lúc này.' });
+    }
+  });
+
+  app.post('/api/auth/reset-password', async (req, res) => {
+    const body: unknown = req.body;
+    if (!isObjectRecord(body)) {
+      res.status(400).json({ error: 'Yêu cầu không hợp lệ.' });
+      return;
+    }
+    const email = typeof body.email === 'string' ? normalizeEmail(body.email) : '';
+    const code = typeof body.code === 'string' ? body.code.trim() : '';
+    const newPassword =
+      typeof body.newPassword === 'string'
+        ? normalizePasswordInput(body.newPassword)
+        : '';
+
+    if (!isValidEmail(email) || !/^\d{6}$/.test(code)) {
+      res.status(400).json({
+        error: 'Email hoặc mã xác thực không hợp lệ.',
+        code: 'INVALID_INPUT',
+      });
+      return;
+    }
+    if (newPassword.length < 8 || newPassword.length > 128) {
+      res.status(400).json({
+        error: 'Mật khẩu mới cần có từ 8 đến 128 ký tự.',
+        code: 'INVALID_PASSWORD',
+      });
+      return;
+    }
+
+    try {
+      const record = await getPasswordResetCode(email);
+      if (record.status === 'missing') {
+        res.status(400).json({
+          error: 'Không tìm thấy yêu cầu đặt lại mật khẩu. Vui lòng gửi lại mã.',
+          code: 'RESET_NOT_FOUND',
+        });
+        return;
+      }
+      if (record.status === 'expired') {
+        res.status(400).json({
+          error: 'Mã xác thực đã hết hạn. Vui lòng yêu cầu mã mới.',
+          code: 'RESET_CODE_EXPIRED',
+        });
+        return;
+      }
+
+      const expected = Buffer.from(record.codeHash, 'hex');
+      const actual = Buffer.from(hashResetCode(code), 'hex');
+      if (
+        expected.length !== actual.length ||
+        !timingSafeEqual(expected, actual)
+      ) {
+        res.status(400).json({
+          error: 'Mã xác thực không đúng.',
+          code: 'RESET_CODE_INVALID',
+        });
+        return;
+      }
+
+      const passwordHash = await hashPassword(newPassword);
+      const updated = await updateAccountPasswordHash(email, passwordHash);
+      if (!updated) {
+        res.status(404).json({
+          error: 'Email này chưa được đăng ký.',
+          code: 'EMAIL_NOT_FOUND',
+        });
+        return;
+      }
+      await deletePasswordResetCode(email);
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('[QuizAI][reset-password] Error:', error);
+      res.status(500).json({ error: 'Không thể đặt lại mật khẩu lúc này.' });
     }
   });
 
@@ -736,7 +941,11 @@ async function startServer() {
     }
   });
 
-  app.get('/api/quizzes/samples', async (req, res) => {
+  app.get(
+    '/api/quizzes/samples',
+    attachActorMiddleware,
+    requireRegisteredUser,
+    async (req, res) => {
     const subject = typeof req.query.subject === 'string' ? req.query.subject.trim() : '';
     const grade = typeof req.query.grade === 'string' ? req.query.grade.trim() : '';
     if (!subject || !grade) {
@@ -767,7 +976,11 @@ async function startServer() {
     }
   });
 
-  app.get('/api/quizzes/public', async (req, res) => {
+  app.get(
+    '/api/quizzes/public',
+    attachActorMiddleware,
+    requireRegisteredUser,
+    async (req, res) => {
     const subject = typeof req.query.subject === 'string' ? req.query.subject.trim() : '';
     const grade = typeof req.query.grade === 'string' ? req.query.grade.trim() : '';
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
@@ -786,7 +999,11 @@ async function startServer() {
     }
   });
 
-  app.get('/api/quizzes/public/:id', async (req, res) => {
+  app.get(
+    '/api/quizzes/public/:id',
+    attachActorMiddleware,
+    requireRegisteredUser,
+    async (req, res) => {
     try {
       const quiz = await getPublicQuiz(req.params.id);
       if (!quiz) {
@@ -1197,7 +1414,7 @@ async function startServer() {
   });
 
   // POST /api/quizzes/generate
-  // Tạo đề thi dựa trên ma trận đề, gắn nguồn chi tiết, validator (hỗ trợ Guest Mode có giới hạn 3 đề/ngày)
+  // Tạo đề từ tài liệu đã tải — user không giới hạn; guest trong quota hằng ngày (vẫn lưu server)
   app.post(
     '/api/quizzes/generate',
     attachActorMiddleware,
@@ -1310,8 +1527,12 @@ async function startServer() {
   });
 
   // POST /api/questions/regenerate
-  // Tạo lại một câu hỏi cụ thể
-  app.post('/api/questions/regenerate', async (req, res) => {
+  // Tạo lại một câu hỏi cụ thể — yêu cầu đăng nhập
+  app.post(
+    '/api/questions/regenerate',
+    attachActorMiddleware,
+    requireRegisteredUser,
+    async (req, res) => {
     try {
       const { document, knowledgeUnitName, questionNumber, difficulty } = req.body;
       if (!document || !knowledgeUnitName) {
@@ -1334,8 +1555,12 @@ async function startServer() {
   });
 
   // POST /api/questions/practice
-  // Flow học lại: tạo 3-5 câu luyện tập cho đơn vị kiến thức bị sai
-  app.post('/api/questions/practice', async (req, res) => {
+  // Flow học lại: tạo 3-5 câu luyện tập — yêu cầu đăng nhập
+  app.post(
+    '/api/questions/practice',
+    attachActorMiddleware,
+    requireRegisteredUser,
+    async (req, res) => {
     try {
       const { document, knowledgeUnitName, count } = req.body;
       if (!document || !knowledgeUnitName) {
@@ -1356,7 +1581,11 @@ async function startServer() {
     }
   });
 
-  app.post('/api/questions/tikz-preview', async (req, res) => {
+  app.post(
+    '/api/questions/tikz-preview',
+    attachActorMiddleware,
+    requireRegisteredUser,
+    async (req, res) => {
     const tikzCode = req.body?.tikzCode;
     if (typeof tikzCode !== 'string') {
       res.status(400).json({ error: 'Thiếu mã TikZ.' });
@@ -1429,7 +1658,7 @@ async function startServer() {
   app.post(
     ['/api/ai/parse-request', '/api/ai/parse-request/'],
     attachActorMiddleware,
-    enforceGuestGenerationQuota,
+    requireRegisteredUser,
     async (req: ActorRequest, res) => {
       try {
         const { rawPrompt, quizTitle, difficultyMode } = req.body || {};
@@ -1456,7 +1685,7 @@ async function startServer() {
   app.post(
     ['/api/ai/build-knowledge', '/api/ai/build-knowledge/'],
     attachActorMiddleware,
-    enforceGuestGenerationQuota,
+    requireRegisteredUser,
     async (req: ActorRequest, res) => {
     const wantsStream =
       req.body?.stream === true ||
@@ -1531,8 +1760,12 @@ async function startServer() {
     }
   });
 
-  // Step 4: Retrieve knowledge preview by ID
-  app.get('/api/ai/knowledge-preview/:id', async (req, res) => {
+  // Step 4: Retrieve knowledge preview by ID — yêu cầu đăng nhập
+  app.get(
+    '/api/ai/knowledge-preview/:id',
+    attachActorMiddleware,
+    requireRegisteredUser,
+    async (req, res) => {
     try {
       const pkg = await getKnowledgePackage(req.params.id);
       if (!pkg) {
@@ -1546,11 +1779,11 @@ async function startServer() {
     }
   });
 
-  // Step 5 & 6: Generate questions strictly from confirmed knowledge, validate, repair, and save (supports User & Guest)
+  // Step 5 & 6: Generate questions from confirmed knowledge — chỉ tài khoản đã đăng nhập
   app.post(
     ['/api/ai/generate-from-knowledge', '/api/ai/generate-from-knowledge/'],
     attachActorMiddleware,
-    enforceGuestGenerationQuota,
+    requireRegisteredUser,
     async (req: ActorRequest, res) => {
       const actor = req.actor!;
       const wantsStream =
@@ -1758,7 +1991,7 @@ async function startServer() {
   app.post(
     ['/api/ai/gdpt-generate', '/api/ai/gdpt-generate/'],
     attachActorMiddleware,
-    enforceGuestGenerationQuota,
+    requireRegisteredUser,
     async (req: ActorRequest, res) => {
       const actor = req.actor!;
       const wantsStream =

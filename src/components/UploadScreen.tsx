@@ -78,11 +78,33 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   guestQuota = null,
   onRequestLogin,
 }) => {
-  const [activeTab, setActiveTab] = useState<'upload' | 'text' | 'gdpt'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'upload' | 'text' | 'gdpt'>(
+    isGuest ? 'upload' : initialTab
+  );
   useEffect(() => {
-    setActiveTab(initialTab);
-  }, [initialTab]);
+    // Guests may only use the document-upload tab.
+    setActiveTab(isGuest ? 'upload' : initialTab);
+  }, [initialTab, isGuest]);
   const [uploadedFile, setUploadedFile] = useState<UploadedDocumentState | null>(null);
+
+  const requestGuestLogin = (featureLabel: string) => {
+    if (onRequestLogin) {
+      onRequestLogin();
+      return;
+    }
+    setExtractionError(
+      `Khách vãng lai chỉ được tải tài liệu học tập. Đăng nhập để dùng ${featureLabel}.`
+    );
+  };
+
+  const openRestrictedTab = (tab: 'text' | 'gdpt') => {
+    if (isGuest) {
+      requestGuestLogin(tab === 'text' ? 'tính năng yêu cầu AI' : 'ngân hàng câu hỏi');
+      return;
+    }
+    setActiveTab(tab);
+    setExtractionError(null);
+  };
 
   const [pastedText, setPastedText] = useState<string>('');
   const [cognitiveDistribution, setCognitiveDistribution] =
@@ -109,8 +131,14 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
 
   const scrollToWorkspace = (targetTab?: 'upload' | 'text' | 'gdpt') => {
     if (targetTab) {
-      setActiveTab(targetTab);
-      setExtractionError(null);
+      if (isGuest && targetTab !== 'upload') {
+        requestGuestLogin(
+          targetTab === 'text' ? 'tính năng yêu cầu AI' : 'ngân hàng câu hỏi'
+        );
+      } else {
+        setActiveTab(targetTab);
+        setExtractionError(null);
+      }
     }
     setTimeout(() => {
       const el = document.getElementById('tao-de-workspace');
@@ -235,6 +263,13 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
   };
 
   const handleStart = () => {
+    // Guests may generate from uploaded documents; AI-request / GDPT remain locked.
+    if (isGuest && activeTab !== 'upload') {
+      requestGuestLogin(
+        activeTab === 'text' ? 'tính năng yêu cầu AI' : 'ngân hàng câu hỏi'
+      );
+      return;
+    }
     if (!isQuestionCountValid) return;
     if (activeTab === 'upload' && !uploadedFile) {
       setExtractionError('Vui lòng tải lên tài liệu hoặc chọn một tài liệu mẫu.');
@@ -355,7 +390,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
               className="px-5 py-3.5 rounded-2xl bg-white border border-indigo-100 hover:border-violet-300 hover:text-indigo-700 text-slate-700 font-semibold text-sm sm:text-base shadow-2xs transition-all inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <span className="material-symbols-outlined text-[20px] text-violet-600">auto_awesome</span>
-              <span>Tạo nhanh theo chủ đề</span>
+              <span>Tạo nhanh theo chủ đề{isGuest ? ' (cần đăng nhập)' : ''}</span>
             </button>
 
             <button
@@ -364,13 +399,17 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
               className="px-5 py-3.5 rounded-2xl bg-white border border-emerald-200 hover:border-emerald-400 hover:text-emerald-800 text-slate-700 font-semibold text-sm sm:text-base shadow-2xs transition-all inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <span className="material-symbols-outlined text-[20px] text-emerald-600">menu_book</span>
-              <span>Ngân hàng GDPT 2018</span>
+              <span>Ngân hàng GDPT 2018{isGuest ? ' (cần đăng nhập)' : ''}</span>
             </button>
           </div>
 
           <p className="text-sm font-semibold text-emerald-700 flex items-center gap-1.5">
             <span className="material-symbols-outlined text-[18px]">check_circle</span>
-            <span>Không cần đăng nhập vẫn có thể làm bài thử.</span>
+            <span>
+              {isGuest
+                ? 'Khách có thể tải tài liệu và tạo đề từ tài liệu; yêu cầu AI và ngân hàng câu hỏi cần đăng nhập.'
+                : 'Đăng nhập để dùng AI, ngân hàng câu hỏi và lưu hồ sơ làm bài.'}
+            </span>
           </p>
 
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-medium text-slate-500 pt-1">
@@ -440,7 +479,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
               <span>
                 {guestQuota.isBlocked
                   ? 'Phiên khách đang bị tạm khóa.'
-                  : `Chế độ Khách: còn ${guestQuota.remainingToday}/${guestQuota.dailyLimit} lượt tạo đề hôm nay.`}
+                  : `Chế độ Khách: còn ${guestQuota.remainingToday}/${guestQuota.dailyLimit} lượt tạo đề từ tài liệu hôm nay. AI/ngân hàng câu hỏi cần đăng nhập.`}
               </span>
               {onRequestLogin && (
                 <button
@@ -448,7 +487,7 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
                   onClick={onRequestLogin}
                   className="font-bold text-indigo-700 underline hover:text-violet-700 cursor-pointer"
                 >
-                  Đăng nhập để không giới hạn
+                  Đăng nhập để mở khóa
                 </button>
               )}
             </div>
@@ -476,34 +515,34 @@ export const UploadScreen: React.FC<UploadScreenProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => {
-                setActiveTab('text');
-                setExtractionError(null);
-              }}
+              onClick={() => openRestrictedTab('text')}
               id="tab-ai-prompt"
               className={`flex-1 sm:flex-none px-5 py-2.5 rounded-2xl flex items-center justify-center gap-2 transition-all whitespace-nowrap cursor-pointer ${
                 activeTab === 'text'
                   ? 'bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-sm'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white'
               }`}
+              title={isGuest ? 'Cần đăng nhập để dùng tính năng AI' : undefined}
             >
-              <span className="material-symbols-outlined text-[20px]">auto_awesome</span>
+              <span className="material-symbols-outlined text-[20px]">
+                {isGuest ? 'lock' : 'auto_awesome'}
+              </span>
               <span>Tạo đề từ yêu cầu AI</span>
             </button>
             <button
               type="button"
-              onClick={() => {
-                setActiveTab('gdpt');
-                setExtractionError(null);
-              }}
+              onClick={() => openRestrictedTab('gdpt')}
               id="tab-gdpt-2018"
               className={`flex-1 sm:flex-none px-5 py-2.5 rounded-2xl flex items-center justify-center gap-2 transition-all whitespace-nowrap cursor-pointer ${
                 activeTab === 'gdpt'
                   ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-sm'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white'
               }`}
+              title={isGuest ? 'Cần đăng nhập để dùng ngân hàng câu hỏi' : undefined}
             >
-              <span className="material-symbols-outlined text-[20px]">menu_book</span>
+              <span className="material-symbols-outlined text-[20px]">
+                {isGuest ? 'lock' : 'menu_book'}
+              </span>
               <span>Ngân hàng GDPT 2018</span>
             </button>
           </div>

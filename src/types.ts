@@ -382,6 +382,44 @@ export interface QuizHistoryResponse {
   attempts: QuizAttemptHistoryItem[];
 }
 
+export interface GuestPermissions {
+  canUploadDocuments: boolean;
+  canGenerateFromDocument: boolean;
+  canUseAi: boolean;
+  canUseQuestionBank: boolean;
+}
+
+export type PasswordResetStep = 'request' | 'verify' | 'reset';
+
+export interface ForgotPasswordRequestResult {
+  ok: true;
+  expiresInMinutes: number;
+  /** Only present when SMTP is not configured (dev/console fallback). */
+  devCode?: string;
+}
+
+export interface VerifyResetCodeResult {
+  ok: true;
+  email: string;
+}
+
+export interface ResetPasswordResult {
+  ok: true;
+}
+
+export interface AdminTodayQuizCreation {
+  quizId: string;
+  quizTitle: string;
+  createdAt: string;
+  creatorType: 'user' | 'guest' | 'system';
+  creatorId: string | null;
+  creatorLabel: string;
+  creatorEmail: string | null;
+  subject: string;
+  grade: string;
+  questionCount: number;
+}
+
 export interface GuestSessionStatus {
   actorType: 'user' | 'guest';
   guestId: string | null;
@@ -389,6 +427,7 @@ export interface GuestSessionStatus {
   dailyLimit: number;
   remainingToday: number;
   isBlocked: boolean;
+  permissions?: GuestPermissions;
 }
 
 export interface AdminGuestDailyPoint {
@@ -459,6 +498,8 @@ export interface AdminOverview {
   totalAttempts: number;
   todayAttempts: number;
   guestDailyTraffic: AdminGuestDailyPoint[];
+  /** Danh sách đề được tạo hôm nay kèm thông tin người tạo (user/guest). */
+  todayQuizCreations: AdminTodayQuizCreation[];
 }
 
 export interface AdminUserStats extends AccountUser {
@@ -517,6 +558,8 @@ export interface AdminQuizStats extends PublicQuizSummary {
   creator: string;
   creatorId: string | null;
   creatorEmail: string | null;
+  creatorType?: 'user' | 'guest' | 'system';
+  guestId?: string | null;
   createdAt: string;
   origin: string;
   sourceFileName: string | null;

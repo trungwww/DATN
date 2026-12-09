@@ -25,6 +25,9 @@ import {
   QuizHistoryResponse,
   SampleQuizSummary,
   GdptGenerateResponse,
+  ForgotPasswordRequestResult,
+  VerifyResetCodeResult,
+  ResetPasswordResult,
 } from '../types';
 
 const GUEST_TOKEN_STORAGE_KEY = 'quizai_guest_token';
@@ -160,6 +163,45 @@ export async function registerAccountApi(
 ): Promise<AccountUser> {
   const data = await submitAuthApi('/api/auth/register', { email, password, displayName });
   return data.user;
+}
+
+export async function requestPasswordResetApi(
+  email: string
+): Promise<ForgotPasswordRequestResult> {
+  const res = await fetch('/api/auth/forgot-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+  if (!res.ok) throw new Error(await readApiError(res, 'Không thể gửi mã đặt lại mật khẩu.'));
+  return (await res.json()) as ForgotPasswordRequestResult;
+}
+
+export async function verifyPasswordResetCodeApi(
+  email: string,
+  code: string
+): Promise<VerifyResetCodeResult> {
+  const res = await fetch('/api/auth/verify-reset-code', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, code }),
+  });
+  if (!res.ok) throw new Error(await readApiError(res, 'Không thể xác minh mã.'));
+  return (await res.json()) as VerifyResetCodeResult;
+}
+
+export async function resetPasswordApi(
+  email: string,
+  code: string,
+  newPassword: string
+): Promise<ResetPasswordResult> {
+  const res = await fetch('/api/auth/reset-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, code, newPassword }),
+  });
+  if (!res.ok) throw new Error(await readApiError(res, 'Không thể đặt lại mật khẩu.'));
+  return (await res.json()) as ResetPasswordResult;
 }
 
 export async function getGuestStatusApi(): Promise<GuestSessionStatus> {
@@ -317,7 +359,13 @@ export async function getAdminOverviewApi(): Promise<AdminOverview> {
     throw new Error('Máy chủ trả về dữ liệu không phải JSON cho thống kê quản trị.');
   }
   const data = (await res.json()) as { overview?: AdminOverview } & Partial<AdminOverview>;
-  return data.overview ?? (data as AdminOverview);
+  const overview = data.overview ?? (data as AdminOverview);
+  return {
+    ...overview,
+    todayQuizCreations: Array.isArray(overview.todayQuizCreations)
+      ? overview.todayQuizCreations
+      : [],
+  };
 }
 
 export async function listAdminUsersApi(): Promise<AdminUserStats[]> {
