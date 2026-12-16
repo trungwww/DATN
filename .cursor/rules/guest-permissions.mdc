@@ -17,6 +17,9 @@ alwaysApply: true
 ## Admin
 - Overview phải có `todayQuizCreations`: danh sách đề tạo hôm nay kèm người tạo (user name/email hoặc guest id)
 
+## Ngân hàng câu hỏi
+- Ngân hàng câu hỏi chỉ lớp 6–12, trang tham chiếu là Quiz Nè (quizne.vn). Không sinh câu bằng AI, không lấy lớp 1–5. Chi tiết: `question-bank-source.mdc`. Áp dụng cho khách và mọi luồng sau.
+
 ## UI
 - Guest: mở tab tải tài liệu + nút tạo đề từ tài liệu; khóa tab AI / GDPT; ẩn kho đề
 - Không bỏ lưu server khi guest tạo đề thành công

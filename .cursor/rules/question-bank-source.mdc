@@ -1,0 +1,52 @@
+---
+description: Ngân hàng câu hỏi lớp 6–12, tham chiếu Quiz Nè — không sinh câu bằng AI
+alwaysApply: true
+---
+
+# Question bank source (QuizAI)
+
+Ngân hàng câu hỏi chỉ phủ **lớp 6 đến lớp 12** (cấp 2 và cấp 3). Áp dụng cho khách vãng lai và người dùng đã đăng nhập, mọi luồng sau.
+
+## Phạm vi lớp
+
+- Giữ: lớp 6, 7, 8, 9, 10, 11, 12
+- Bỏ hoàn toàn lớp 1 đến lớp 5 (cấp 1). Không hiển thị, không lấy đề, không thêm môn của tiểu học.
+
+## Môn
+
+Giữ các môn cấp 2 và cấp 3:
+
+- Địa lí, Toán, Vật lí, Hóa học, Sinh học, Ngữ văn, Lịch sử, Tiếng Anh
+- Các môn khác thuộc cấp 2–3: Tin học, Công nghệ, Giáo dục công dân, Giáo dục kinh tế và pháp luật, Giáo dục thể chất
+
+Không giữ môn chỉ có ở cấp 1, ví dụ Tiếng Việt, Đạo đức, Tự nhiên và Xã hội.
+
+## Trang tham chiếu
+
+- Trang tham chiếu chính: Quiz Nè — https://www.quizne.vn/
+- Chỉ dùng phần lớp 6–12 trên trang này. Bỏ mọi nguồn và mục lớp 1–5.
+- Điều khoản Quiz Nè không cho sao chép, bán lại hoặc khai thác nội dung câu hỏi nếu chưa có thỏa thuận riêng: https://www.quizne.vn/vi-vn/policies/terms
+- Chưa viết code tải câu từ Quiz Nè.
+
+## Không dùng làm nguồn câu hỏi
+
+- ViHiX, VNHSGE và các nguồn cũ không còn là nguồn ngân hàng.
+- Dữ liệu trong `server/samples` và đề seed từ `seedSampleQuizzes` không phải nguồn câu hỏi. Giữ file, không xóa.
+- `src/data/gdptChapters.ts` chỉ dùng cho danh sách chương trên giao diện, không dùng để sinh hoặc thay câu hỏi.
+
+## Ngữ văn
+
+- Không dùng Gemini để tạo câu trắc nghiệm Ngữ văn.
+- Ba bài lớp 10 (Sức hấp dẫn của truyện kể, Vẻ đẹp của thơ ca, Nghệ thuật thuyết phục trong văn nghị luận) chỉ hiện khi đã có câu từ nguồn được phép dùng.
+
+## Không được phép
+
+- Sinh câu hỏi mới bằng AI / Gemini cho ngân hàng (kể cả `/api/ai/gdpt-generate`)
+- Tự tạo câu hỏi theo cách của chức năng "Tạo đề từ yêu cầu" (AI)
+- Thay nội dung ngân hàng bằng câu vừa sinh
+- Đưa lớp 1–5 hoặc môn chỉ thuộc cấp 1 vào ngân hàng
+
+## Được phép
+
+- Hiển thị câu hỏi và đề lớp 6–12 đã có từ nguồn được phép dùng
+- Cho người dùng chọn môn, lớp, chương hoặc đề trong phạm vi trên

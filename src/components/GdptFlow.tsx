@@ -15,18 +15,17 @@ interface GdptFlowProps {
   onQuizCreated: (quizSet: QuizSet) => void;
 }
 
-const GDPT_SUBJECTS = [
-  'Địa lí',
-  'Toán',
-  'Vật lí',
-  'Hóa học',
-  'Sinh học',
-  'Ngữ văn',
-  'Lịch sử',
-  'Tiếng Anh',
-  'Tin học',
-  'Giáo dục KT&PL',
-  'Công nghệ',
+const GDPT_SUBJECTS: { value: string; label: string }[] = [
+  { value: 'Địa lí', label: 'Địa lý' },
+  { value: 'Toán', label: 'Toán' },
+  { value: 'Vật lí', label: 'Vật lý' },
+  { value: 'Hóa học', label: 'Hóa' },
+  { value: 'Sinh học', label: 'Sinh' },
+  { value: 'Lịch sử', label: 'Lịch sử' },
+  { value: 'Tiếng Anh', label: 'Tiếng Anh' },
+  { value: 'Tin học', label: 'Tin học' },
+  { value: 'Công nghệ', label: 'Công nghệ' },
+  { value: 'GDCD', label: 'GDCD' },
 ];
 
 const GDPT_GRADES = [
@@ -37,11 +36,6 @@ const GDPT_GRADES = [
   'Lớp 8',
   'Lớp 7',
   'Lớp 6',
-  'Lớp 5',
-  'Lớp 4',
-  'Lớp 3',
-  'Lớp 2',
-  'Lớp 1',
 ];
 
 const GDPT_PRESETS: {
@@ -169,7 +163,7 @@ export const GdptFlow: React.FC<GdptFlowProps> = ({ onQuizCreated }) => {
 
   const handleApplyPreset = (preset: (typeof GDPT_PRESETS)[number]) => {
     setMode(preset.mode);
-    if (GDPT_SUBJECTS.includes(preset.subject)) {
+    if (GDPT_SUBJECTS.some((item) => item.value === preset.subject)) {
       setSubject(preset.subject);
       setCustomSubject('');
     } else {
@@ -358,9 +352,9 @@ export const GdptFlow: React.FC<GdptFlowProps> = ({ onQuizCreated }) => {
             }}
             className="w-full p-2.5 bg-white border border-slate-300 rounded-xl text-xs font-medium text-slate-800 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
           >
-            {GDPT_SUBJECTS.map((s) => (
-              <option key={s} value={s}>
-                {s}
+            {GDPT_SUBJECTS.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label}
               </option>
             ))}
             <option value="__custom__">Môn học khác (tự nhập)...</option>
