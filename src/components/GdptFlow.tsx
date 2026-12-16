@@ -8,6 +8,8 @@ import {
 import { generateGdptQuestionsStreamApi } from '../services/api';
 import { MathText } from './MathText';
 import { getGdptChapters } from '../data/gdptChapters';
+import { chapterUsesAtlas } from '../data/gdptAtlas';
+import { AtlasChapterBadge, AtlasFigure } from './AtlasFigure';
 
 interface GdptFlowProps {
   onQuizCreated: (quizSet: QuizSet) => void;
@@ -409,7 +411,9 @@ export const GdptFlow: React.FC<GdptFlowProps> = ({ onQuizCreated }) => {
           >
             <option value={5}>5 câu (lô nhỏ)</option>
             <option value={10}>10 câu (chuẩn GDPT)</option>
-            <option value={15}>15 câu (lô tối đa)</option>
+            <option value={15}>15 câu</option>
+            <option value={20}>20 câu</option>
+            <option value={30}>30 câu (lô tối đa)</option>
           </select>
         </div>
       </div>
@@ -427,6 +431,7 @@ export const GdptFlow: React.FC<GdptFlowProps> = ({ onQuizCreated }) => {
               const isSelected =
                 mode === 'single' ? singleChapter === chapter : batchChapters.includes(chapter);
               const isLimitReached = mode === 'batch' && !isSelected && batchChapters.length >= 8;
+              const showAtlasBadge = chapterUsesAtlas(resolvedSubject, grade, chapter);
               return (
                 <button
                   key={chapter}
@@ -442,7 +447,18 @@ export const GdptFlow: React.FC<GdptFlowProps> = ({ onQuizCreated }) => {
                       : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/40 hover:text-indigo-700'
                   }`}
                 >
-                  {chapter}
+                  <span className="inline-flex max-w-full flex-wrap items-center gap-1.5">
+                    <span>{chapter}</span>
+                    {showAtlasBadge && (
+                      <AtlasChapterBadge
+                        className={
+                          isSelected
+                            ? 'border-white/40 bg-white/20 text-white'
+                            : undefined
+                        }
+                      />
+                    )}
+                  </span>
                 </button>
               );
             })}
@@ -631,6 +647,21 @@ export const GdptFlow: React.FC<GdptFlowProps> = ({ onQuizCreated }) => {
                   <div className="text-sm font-semibold text-slate-900 leading-relaxed">
                     <MathText text={q.content} />
                   </div>
+
+                  {(q.needsAtlas ||
+                    chapterUsesAtlas(
+                      result.subject,
+                      result.grade,
+                      q.chapter || ''
+                    )) && (
+                    <AtlasFigure
+                      className="mt-1"
+                      subject={result.subject}
+                      grade={result.grade}
+                      chapter={q.chapter}
+                      markers={q.atlasMarkers}
+                    />
+                  )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {q.options.map((opt, oIdx) => {

@@ -5,6 +5,8 @@ import { MathText } from './MathText';
 import { TikzPreview } from './TikzPreview';
 import { QuestionDiagram } from './QuestionDiagram';
 import { OptionExplanations } from './OptionExplanations';
+import { AtlasFigure } from './AtlasFigure';
+import { shouldShowAtlasForQuestion } from '../data/gdptAtlas';
 
 interface PracticeModalProps {
   knowledgeUnitName: string;
@@ -205,6 +207,17 @@ export const PracticeModal: React.FC<PracticeModalProps> = ({
                 diagramSvg={currentQ.diagramSvg}
               />
               <QuestionDiagram svg={currentQ.diagramSvg} />
+              {shouldShowAtlasForQuestion({
+                chapter: currentQ.source.chapter || chapter,
+                questionText: currentQ.questionText,
+                needsAtlas: currentQ.needsAtlas,
+              }) && (
+                <AtlasFigure
+                  className="mt-2"
+                  chapter={currentQ.source.chapter || chapter}
+                  markers={currentQ.atlasMarkers}
+                />
+              )}
 
               {/* Options */}
               <div className="space-y-2">

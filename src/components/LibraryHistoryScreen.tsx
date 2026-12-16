@@ -19,9 +19,12 @@ import {
 interface LibraryHistoryScreenProps {
   documents?: (SampleDocument | DocumentSource)[];
   initialTab?: 'documents' | 'quizzes' | 'history';
+  /** quiz-bank = màn Bộ câu hỏi (chỉ danh sách đề, không tab) */
+  mode?: 'library' | 'quiz-bank';
   quizList: QuizSet[];
   attemptsHistory: QuizAttemptRecord[];
   onSelectQuiz: (quiz: QuizSet) => void;
+  onRetakeQuiz?: (quiz: QuizSet) => void;
   onSelectAttempt: (record: QuizAttemptRecord) => void;
   onStartReview: (record: QuizAttemptRecord) => void;
   onCreateNew: () => void;
@@ -32,17 +35,22 @@ interface LibraryHistoryScreenProps {
 export const LibraryHistoryScreen: React.FC<LibraryHistoryScreenProps> = ({
   documents = [],
   initialTab = 'documents',
+  mode = 'library',
   quizList,
   attemptsHistory,
   onSelectQuiz,
+  onRetakeQuiz,
   onSelectAttempt,
   onStartReview,
   onCreateNew,
   onDeleteDocument,
   onSelectDocumentForQuiz,
 }) => {
+  const isQuizBank = mode === 'quiz-bank';
   const [searchTerm, setSearchTerm] = useState<string>('');
-  const [activeTab, setActiveTab] = useState<'documents' | 'quizzes' | 'history'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'documents' | 'quizzes' | 'history'>(
+    isQuizBank ? 'quizzes' : initialTab
+  );
 
   // Modals state
   const [selectedDocForPrint, setSelectedDocForPrint] = useState<SampleDocument | DocumentSource | null>(null);
@@ -69,10 +77,8 @@ export const LibraryHistoryScreen: React.FC<LibraryHistoryScreenProps> = ({
   // Filter attempts
   const filteredAttempts = attemptsHistory.filter((a) => {
     const term = searchTerm.toLowerCase();
-    return (
-      a.attemptType === 'quiz' &&
-      a.quizSet.title.toLowerCase().includes(term)
-    );
+    if (a.attemptType !== 'quiz') return false;
+    return a.quizSet.title.toLowerCase().includes(term);
   });
 
   const totalQuestions = quizList.reduce((acc, curr) => acc + curr.questions.length, 0);
@@ -104,13 +110,15 @@ export const LibraryHistoryScreen: React.FC<LibraryHistoryScreenProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <span className="px-2.5 py-0.5 rounded-md text-xs font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700">
-              Kho lưu trữ học tập & khảo thí
+              {isQuizBank ? 'Kho bộ đề cá nhân' : 'Kho lưu trữ học tập & khảo thí'}
             </span>
             <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1">
-              Kho tài liệu & Lịch sử đề thi
+              {isQuizBank ? 'Bộ câu hỏi' : 'Kho tài liệu & Lịch sử đề thi'}
             </h1>
             <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-              Quản lý tài liệu gốc, in tài liệu không kèm giao diện hệ thống, và theo dõi các bộ đề thi trắc nghiệm.
+              {isQuizBank
+                ? 'Các bộ đề bạn đã tạo từ tài liệu, AI hoặc ngân hàng câu hỏi.'
+                : 'Quản lý tài liệu gốc, in tài liệu không kèm giao diện hệ thống, và theo dõi các bộ đề thi trắc nghiệm.'}
             </p>
           </div>
 
@@ -120,108 +128,132 @@ export const LibraryHistoryScreen: React.FC<LibraryHistoryScreenProps> = ({
             className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold shadow-xs transition-all flex items-center gap-1.5 self-start sm:self-auto"
           >
             <span className="material-symbols-outlined text-[18px]">add</span>
-            <span>Tải lên tài liệu mới</span>
+            <span>{isQuizBank ? 'Tạo bộ đề mới' : 'Tải lên tài liệu mới'}</span>
           </button>
         </div>
 
-        {/* 4 Metric Stats */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-slate-200">
-          <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
-            <span className="text-[11px] font-semibold text-slate-500 flex items-center gap-1">
-              <span className="material-symbols-outlined text-[15px] text-blue-600">article</span>
-              Kho tài liệu gốc
-            </span>
-            <p className="font-display text-lg sm:text-xl font-bold text-slate-900 mt-1">
-              {documents.length} tài liệu
-            </p>
+        {isQuizBank ? (
+          <div className="grid grid-cols-2 gap-3 pt-4 border-t border-slate-200">
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+              <span className="text-[11px] font-semibold text-slate-500 flex items-center gap-1">
+                <span className="material-symbols-outlined text-[15px] text-indigo-600">library_books</span>
+                Số bộ đề đã tạo
+              </span>
+              <p className="font-display text-lg sm:text-xl font-bold text-slate-900 mt-1">
+                {quizList.length} bộ đề
+              </p>
+            </div>
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+              <span className="text-[11px] font-semibold text-slate-500 flex items-center gap-1">
+                <span className="material-symbols-outlined text-[15px] text-blue-600">quiz</span>
+                Tổng số câu hỏi
+              </span>
+              <p className="font-display text-lg sm:text-xl font-bold text-slate-900 mt-1">
+                {totalQuestions} câu
+              </p>
+            </div>
           </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-slate-200">
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+              <span className="text-[11px] font-semibold text-slate-500 flex items-center gap-1">
+                <span className="material-symbols-outlined text-[15px] text-blue-600">article</span>
+                Kho tài liệu gốc
+              </span>
+              <p className="font-display text-lg sm:text-xl font-bold text-slate-900 mt-1">
+                {documents.length} tài liệu
+              </p>
+            </div>
 
-          <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
-            <span className="text-[11px] font-semibold text-slate-500 flex items-center gap-1">
-              <span className="material-symbols-outlined text-[15px] text-indigo-600">library_books</span>
-              Số bộ đề đã tạo
-            </span>
-            <p className="font-display text-lg sm:text-xl font-bold text-slate-900 mt-1">
-              {quizList.length} bộ đề
-            </p>
-          </div>
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+              <span className="text-[11px] font-semibold text-slate-500 flex items-center gap-1">
+                <span className="material-symbols-outlined text-[15px] text-indigo-600">library_books</span>
+                Số bộ đề đã tạo
+              </span>
+              <p className="font-display text-lg sm:text-xl font-bold text-slate-900 mt-1">
+                {quizList.length} bộ đề
+              </p>
+            </div>
 
-          <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
-            <span className="text-[11px] font-semibold text-slate-500 flex items-center gap-1">
-              <span className="material-symbols-outlined text-[15px] text-amber-600">history_edu</span>
-              Lượt làm bài thi
-            </span>
-            <p className="font-display text-lg sm:text-xl font-bold text-slate-900 mt-1">
-              {attemptsHistory.length} lượt
-            </p>
-          </div>
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+              <span className="text-[11px] font-semibold text-slate-500 flex items-center gap-1">
+                <span className="material-symbols-outlined text-[15px] text-amber-600">history_edu</span>
+                Lượt làm bài thi
+              </span>
+              <p className="font-display text-lg sm:text-xl font-bold text-slate-900 mt-1">
+                {attemptsHistory.length} lượt
+              </p>
+            </div>
 
-          <div className="p-3.5 rounded-2xl bg-emerald-50/50 border border-emerald-200">
-            <span className="text-[11px] font-semibold text-emerald-800 flex items-center gap-1">
-              <span className="material-symbols-outlined text-[15px]">grade</span>
-              Điểm trung bình
-            </span>
-            <p className="font-display text-lg sm:text-xl font-bold text-emerald-700 mt-1">
-              {avgScore} / 10
-            </p>
+            <div className="p-3.5 rounded-2xl bg-emerald-50/50 border border-emerald-200">
+              <span className="text-[11px] font-semibold text-emerald-800 flex items-center gap-1">
+                <span className="material-symbols-outlined text-[15px]">grade</span>
+                Điểm trung bình
+              </span>
+              <p className="font-display text-lg sm:text-xl font-bold text-emerald-700 mt-1">
+                {avgScore} / 10
+              </p>
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
-      {/* Tabs & Search */}
+      {/* Tabs (chỉ Kho tài liệu) & Search */}
       <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-        <div className="flex items-center gap-2 bg-white p-1 rounded-xl border border-slate-200 w-full sm:w-auto">
-          <button
-            onClick={() => setActiveTab('documents')}
-            id="tab-lib-documents"
-            className={`flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
-              activeTab === 'documents'
-                ? 'bg-indigo-600 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[16px]">description</span>
-            <span>Kho tài liệu học tập ({documents.length})</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('quizzes')}
-            id="tab-lib-quizzes"
-            className={`flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
-              activeTab === 'quizzes'
-                ? 'bg-indigo-600 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[16px]">folder</span>
-            <span>Kho bộ đề ({quizList.length})</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('history')}
-            id="tab-lib-history"
-            className={`flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
-              activeTab === 'history'
-                ? 'bg-indigo-600 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[16px]">fact_check</span>
-            <span>Lịch sử điểm ({attemptsHistory.length})</span>
-          </button>
-        </div>
+        {!isQuizBank && (
+          <div className="flex items-center gap-2 bg-white p-1 rounded-xl border border-slate-200 w-full sm:w-auto">
+            <button
+              onClick={() => setActiveTab('documents')}
+              id="tab-lib-documents"
+              className={`flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+                activeTab === 'documents'
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[16px]">description</span>
+              <span>Kho tài liệu học tập ({documents.length})</span>
+            </button>
+            <button
+              onClick={() => setActiveTab('quizzes')}
+              id="tab-lib-quizzes"
+              className={`flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+                activeTab === 'quizzes'
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[16px]">folder</span>
+              <span>Kho bộ đề ({quizList.length})</span>
+            </button>
+            <button
+              onClick={() => setActiveTab('history')}
+              id="tab-lib-history"
+              className={`flex-1 sm:flex-none px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+                activeTab === 'history'
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[16px]">fact_check</span>
+              <span>Lịch sử điểm ({attemptsHistory.length})</span>
+            </button>
+          </div>
+        )}
 
         {/* Search Bar */}
-        <div className="relative w-full sm:w-72">
+        <div className={`relative w-full ${isQuizBank ? 'sm:w-full max-w-md' : 'sm:w-72'}`}>
           <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-[18px] text-slate-400">
             search
           </span>
           <input
             type="text"
             placeholder={
-              activeTab === 'documents'
-                ? 'Tìm tên tài liệu, môn học...'
-                : activeTab === 'quizzes'
-                ? 'Tìm kiếm theo tên đề, câu hỏi...'
-                : 'Tìm kiếm lịch sử thi...'
+              isQuizBank || activeTab === 'quizzes'
+                ? 'Tìm theo tên bộ đề, nguồn, câu hỏi...'
+                : activeTab === 'documents'
+                  ? 'Tìm tên tài liệu, môn học...'
+                  : 'Tìm kiếm lịch sử thi...'
             }
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
@@ -231,7 +263,7 @@ export const LibraryHistoryScreen: React.FC<LibraryHistoryScreenProps> = ({
       </div>
 
       {/* TAB 1: KHO TÀI LIỆU HỌC TẬP */}
-      {activeTab === 'documents' && (
+      {!isQuizBank && activeTab === 'documents' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
@@ -256,7 +288,7 @@ export const LibraryHistoryScreen: React.FC<LibraryHistoryScreenProps> = ({
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
               {filteredDocuments.map((doc, idx) => {
                 const title = doc.title || doc.fileName;
                 const fileType = (
@@ -264,27 +296,35 @@ export const LibraryHistoryScreen: React.FC<LibraryHistoryScreenProps> = ({
                 ).toUpperCase();
                 const chaptersCount = doc.chapters?.length || 0;
                 const kuCount = doc.knowledgeUnits?.length || 0;
+                const isSuggested = 'isSuggested' in doc && doc.isSuggested === true;
 
                 return (
                   <div
                     key={`${doc.id || 'doc'}-${idx}`}
-                    className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm hover:-translate-y-1 hover:shadow-lg hover:border-indigo-300 transition-all duration-200 flex flex-col justify-between"
+                    className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm hover:-translate-y-1 hover:shadow-lg hover:border-indigo-300 transition-all duration-200 flex flex-col justify-between min-w-0"
                   >
                     <div className="space-y-3">
                       <div className="flex items-start justify-between gap-2">
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                            fileType === 'PDF'
-                              ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                              : fileType === 'DOCX'
-                              ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                              : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          }`}
-                        >
-                          {fileType}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                              fileType === 'PDF'
+                                ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                                : fileType === 'DOCX'
+                                ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            }`}
+                          >
+                            {fileType}
+                          </span>
+                          {isSuggested && (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                              Gợi ý đề tạo
+                            </span>
+                          )}
+                        </div>
 
-                        <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600 font-semibold bg-emerald-50 px-2 py-0.5 rounded-full">
+                        <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600 font-semibold bg-emerald-50 px-2 py-0.5 rounded-full shrink-0">
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
                           Đã xử lý sạch
                         </span>
@@ -384,8 +424,8 @@ export const LibraryHistoryScreen: React.FC<LibraryHistoryScreenProps> = ({
         </div>
       )}
 
-      {/* TAB 2: KHO BỘ ĐỀ THI */}
-      {activeTab === 'quizzes' && (
+      {/* TAB 2 / Bộ câu hỏi: danh sách bộ đề */}
+      {(isQuizBank || activeTab === 'quizzes') && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
@@ -423,7 +463,12 @@ export const LibraryHistoryScreen: React.FC<LibraryHistoryScreenProps> = ({
                         {quiz.totalQuestions} câu trắc nghiệm
                       </span>
                       <span className="text-[11px] text-slate-400">
-                        {new Date(quiz.createdAt).toLocaleDateString('vi-VN')}
+                        {(() => {
+                          const parsed = new Date(quiz.createdAt);
+                          return Number.isNaN(parsed.getTime())
+                            ? '—'
+                            : parsed.toLocaleDateString('vi-VN');
+                        })()}
                       </span>
                     </div>
 
@@ -458,22 +503,34 @@ export const LibraryHistoryScreen: React.FC<LibraryHistoryScreenProps> = ({
                     </div>
                   </div>
 
-                  <div className="pt-4 mt-4 border-t border-slate-100 flex items-center gap-2">
+                  <div className="pt-4 mt-4 border-t border-slate-100 grid grid-cols-3 gap-2">
                     <button
+                      type="button"
                       onClick={() => onSelectQuiz(quiz)}
-                      className="flex-1 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-all flex items-center justify-center gap-1 shadow-xs"
+                      className="py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-all flex items-center justify-center gap-1 shadow-xs"
                     >
                       <span className="material-symbols-outlined text-[16px]">visibility</span>
-                      <span>Xem & Thi</span>
+                      <span>Xem đề</span>
                     </button>
 
                     <button
+                      type="button"
+                      onClick={() => (onRetakeQuiz ? onRetakeQuiz(quiz) : onSelectQuiz(quiz))}
+                      className="py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold transition-all flex items-center justify-center gap-1"
+                      title="Làm lại bài thi"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">replay</span>
+                      <span>Làm lại</span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => setSelectedQuizForExport(quiz)}
-                      className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-all flex items-center gap-1"
-                      title="Xuất đề thi giấy chuẩn khảo thí hoặc tải file Word .docx"
+                      className="py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition-all flex items-center justify-center gap-1"
+                      title="In đề / xuất PDF / Word"
                     >
                       <span className="material-symbols-outlined text-[16px]">print</span>
-                      <span>In / Xuất đề</span>
+                      <span>In</span>
                     </button>
                   </div>
                 </div>
@@ -484,9 +541,9 @@ export const LibraryHistoryScreen: React.FC<LibraryHistoryScreenProps> = ({
       )}
 
       {/* TAB 3: LỊCH SỬ ĐIỂM THI */}
-      {activeTab === 'history' && (
+      {!isQuizBank && activeTab === 'history' && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
             <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
               Lịch sử các lần làm bài thi ({filteredAttempts.length})
             </h2>

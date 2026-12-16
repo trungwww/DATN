@@ -30,7 +30,7 @@ import {
   SESSION_MAX_AGE_SECONDS,
   verifyPassword,
 } from './server/auth';
-import { isSmtpConfigured, sendPasswordResetCodeEmail } from './server/emailService';
+import { sendPasswordResetCodeEmail } from './server/emailService';
 import {
   buildReviewQuizSet,
   QuizAttemptValidationError,
@@ -702,19 +702,19 @@ async function startServer() {
         PASSWORD_RESET_EXPIRY_MINUTES
       );
 
-      const payload: {
-        ok: true;
-        expiresInMinutes: number;
-        devCode?: string;
-      } = {
+      if (!mail.delivered) {
+        res.status(503).json({
+          error:
+            'Không thể gửi email xác thực. Vui lòng thử lại sau hoặc liên hệ quản trị viên.',
+          code: 'EMAIL_DELIVERY_FAILED',
+        });
+        return;
+      }
+
+      res.json({
         ok: true,
         expiresInMinutes: PASSWORD_RESET_EXPIRY_MINUTES,
-      };
-      // Dev convenience when SMTP is not configured — never expose in production SMTP mode
-      if (!mail.delivered || !isSmtpConfigured()) {
-        payload.devCode = code;
-      }
-      res.json(payload);
+      });
     } catch (error) {
       console.error('[QuizAI][forgot-password] Error:', error);
       res.status(500).json({ error: 'Không thể gửi mã đặt lại mật khẩu lúc này.' });
@@ -1471,8 +1471,21 @@ async function startServer() {
         }
         const diffLevel = difficulty || 'medium';
 
+        // Nếu client gửi rawText nhưng thiếu chunks (bỏ qua bước process),
+        // tự lập chỉ mục nguồn để validation gắn nguồn không loại hết câu hỏi.
+        let documentForGenerate = document;
+        const hasChunks = Array.isArray(document.chunks) && document.chunks.length > 0;
+        if (!hasChunks && typeof document.rawText === 'string' && document.rawText.trim()) {
+          documentForGenerate = await processDocument(
+            document.rawText,
+            String(document.fileName || document.title || 'document.txt'),
+            String(document.fileType || 'txt'),
+            String(document.fileSize || '1 KB')
+          );
+        }
+
         const result = await generateExamWithAI({
-          document,
+          document: documentForGenerate,
           numQuestions: questionCount,
           difficulty: diffLevel,
           cognitiveDistribution,
@@ -2045,6 +2058,9 @@ async function startServer() {
           if (actor.type === 'guest') {
             await incrementGuestGenerationCount(actor.guestId);
             await saveGuestQuizDraft(result.quizSet, actor.guestId);
+          } else {
+            // Đăng nhập: lưu vào bộ đề cá nhân (quizai_quizzes) để hiện trong "Bộ câu hỏi".
+            await saveQuizForUser(result.quizSet, actor.userId);
           }
           await saveDraftQuestionsFromQuiz({
             quizId: result.quizSet.id,

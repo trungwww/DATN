@@ -153,7 +153,7 @@ export const GeneratingScreen: React.FC<GeneratingScreenProps> = ({
           documentId: docSource.id,
           documentName: documentTitle,
           documentExcerpt: documentContent.slice(0, 160) + '...',
-          createdAt: 'Vừa tạo',
+          createdAt: new Date().toISOString(),
           totalQuestions: examResult.questions.length,
           generationWarning: examResult.warning,
           recommendedMinutes: Math.max(5, Math.round(examResult.questions.length * 1.5)),

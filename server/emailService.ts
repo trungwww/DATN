@@ -45,9 +45,17 @@ export async function sendPasswordResetCodeEmail(
 
   const smtp = getSmtpConfig();
   if (!smtp) {
-    console.info(
-      `[QuizAI][mail] SMTP chưa cấu hình — mã reset cho ${toEmail}: ${code} (hết hạn sau ${expiresMinutes} phút)`
-    );
+    const isProd = process.env.NODE_ENV === 'production';
+    if (isProd) {
+      console.error(
+        `[QuizAI][mail] SMTP chưa cấu hình — không gửi được mã reset cho ${toEmail}`
+      );
+    } else {
+      // Local/dev only: help developers test without SMTP. Never log the code in production.
+      console.info(
+        `[QuizAI][mail] SMTP chưa cấu hình — mã reset cho ${toEmail}: ${code} (hết hạn sau ${expiresMinutes} phút)`
+      );
+    }
     return { delivered: false, mode: 'console' };
   }
 

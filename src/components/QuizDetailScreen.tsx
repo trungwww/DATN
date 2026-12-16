@@ -8,6 +8,8 @@ import { MathText } from './MathText';
 import { TikzPreview } from './TikzPreview';
 import { QuestionDiagram } from './QuestionDiagram';
 import { OptionExplanations } from './OptionExplanations';
+import { AtlasFigure } from './AtlasFigure';
+import { shouldShowAtlasForQuestion } from '../data/gdptAtlas';
 import { normalizeQuizTitle } from '../utils/quizTitle';
 import {
   getDifficultyBadgeClasses,
@@ -503,6 +505,21 @@ export const QuizDetailScreen: React.FC<QuizDetailScreenProps> = ({
                 diagramSvg={question.diagramSvg}
               />
               <QuestionDiagram svg={question.diagramSvg} />
+              {shouldShowAtlasForQuestion({
+                subject: quizSet?.subject,
+                grade: quizSet?.grade,
+                chapter: question.source.chapter,
+                questionText: question.questionText,
+                needsAtlas: question.needsAtlas,
+              }) && (
+                <AtlasFigure
+                  className="mt-2"
+                  subject={quizSet?.subject}
+                  grade={quizSet?.grade}
+                  chapter={question.source.chapter}
+                  markers={question.atlasMarkers}
+                />
+              )}
 
               {/* 4 Options Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">

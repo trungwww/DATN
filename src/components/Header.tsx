@@ -10,6 +10,8 @@ interface HeaderProps {
   currentUser: AccountUser | null;
   onLogout?: () => void;
   onLogin?: () => void;
+  /** Khi đang mở màn Bộ câu hỏi (library quizzes-only) */
+  isPersonalQuizBank?: boolean;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -19,6 +21,7 @@ export const Header: React.FC<HeaderProps> = ({
   currentUser,
   onLogout,
   onLogin,
+  isPersonalQuizBank = false,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -99,6 +102,7 @@ export const Header: React.FC<HeaderProps> = ({
               onNavigate('quiz-detail');
             }}
             className={`whitespace-nowrap shrink-0 rounded-xl px-3 py-2 transition-colors cursor-pointer ${
+              isPersonalQuizBank ||
               currentScreen === 'quiz-detail' ||
               currentScreen === 'quiz-taking' ||
               currentScreen === 'quiz-result' ||
@@ -135,28 +139,12 @@ export const Header: React.FC<HeaderProps> = ({
               }}
               id="open-history-header-btn"
               className={`whitespace-nowrap shrink-0 rounded-xl px-3 py-2 transition-colors cursor-pointer ${
-                currentScreen === 'library-history'
+                currentScreen === 'library-history' && !isPersonalQuizBank
                   ? 'bg-indigo-50 text-indigo-700 font-semibold'
                   : 'text-slate-600 hover:bg-indigo-50/70 hover:text-indigo-700'
               }`}
             >
               Kho tài liệu
-            </button>
-          )}
-          {currentUser?.role === 'admin' && (
-            <button
-              type="button"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                onNavigate('admin-dashboard');
-              }}
-              className={`whitespace-nowrap shrink-0 rounded-xl px-3 py-2 transition-colors cursor-pointer ${
-                currentScreen === 'admin-dashboard'
-                  ? 'bg-indigo-50 text-indigo-700 font-semibold'
-                  : 'text-slate-600 hover:bg-indigo-50/70 hover:text-indigo-700'
-              }`}
-            >
-              Quản trị
             </button>
           )}
         </nav>
@@ -221,7 +209,7 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={() => {
               setMobileMenuOpen(false);
-              onNavigate('quiz-detail');
+              onNavigate('quiz-detail'); // App maps this → kho bộ đề cá nhân
             }}
             className="text-left px-3 py-2.5 rounded-xl hover:bg-slate-50"
           >
@@ -249,18 +237,6 @@ export const Header: React.FC<HeaderProps> = ({
               className="text-left px-3 py-2.5 rounded-xl hover:bg-slate-50"
             >
               Kho đề thi
-            </button>
-          )}
-          {currentUser?.role === 'admin' && (
-            <button
-              type="button"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                onNavigate('admin-dashboard');
-              }}
-              className="text-left px-3 py-2.5 rounded-xl hover:bg-slate-50"
-            >
-              Quản trị
             </button>
           )}
           {currentUser ? (

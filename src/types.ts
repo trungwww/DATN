@@ -222,6 +222,10 @@ export interface Question {
   tikz_code?: string | null;
   diagramSvg?: string | null;
   illustration?: QuestionIllustration;
+  /** Cần hiển thị Atlat Địa lí Việt Nam dưới đề (GDPT Địa lí). */
+  needsAtlas?: boolean;
+  /** Điểm đánh dấu trên bản đồ tương tác (WGS84). */
+  atlasMarkers?: Array<{ lat: number; lng: number; label?: string }>;
   userReport?: {
     reason: string;
     reportedAt: string;
@@ -394,8 +398,6 @@ export type PasswordResetStep = 'request' | 'verify' | 'reset';
 export interface ForgotPasswordRequestResult {
   ok: true;
   expiresInMinutes: number;
-  /** Only present when SMTP is not configured (dev/console fallback). */
-  devCode?: string;
 }
 
 export interface VerifyResetCodeResult {
@@ -631,6 +633,8 @@ export interface SampleDocument {
   content: string;
   chapters: DocumentChapter[];
   knowledgeUnits: KnowledgeUnit[];
+  /** Hiển thị badge "Gợi ý đề tạo" trong kho tài liệu học tập. */
+  isSuggested?: boolean;
 }
 
 export type GdptDifficultyLabel = 'Nhận biết' | 'Thông hiểu' | 'Vận dụng' | 'Vận dụng cao';
@@ -642,6 +646,10 @@ export interface GdptQuestionItem {
   explanation: string;
   difficulty: GdptDifficultyLabel;
   chapter?: string;
+  /** Câu hỏi cần xem Atlat Địa lí Việt Nam khi làm bài. */
+  needsAtlas?: boolean;
+  /** Điểm đánh dấu trên bản đồ tương tác (WGS84). */
+  atlasMarkers?: Array<{ lat: number; lng: number; label?: string }>;
 }
 
 export interface GdptGenerateResponse {

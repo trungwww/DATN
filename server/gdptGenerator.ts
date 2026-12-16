@@ -12,6 +12,10 @@ import {
   QuizSet,
 } from '../src/types';
 import { AiServiceError, callGeminiWithRetry, extractJsonFromText } from './geminiClient';
+import {
+  chapterUsesAtlas,
+  questionTextNeedsAtlas,
+} from '../src/data/gdptAtlas';
 
 const GDPT_PRIMARY_MODEL = 'gemini-4-hydrogen';
 const GDPT_FALLBACK_MODEL = 'gemini-3.1-flash-lite';
@@ -47,7 +51,7 @@ export function computeGdptDifficultyCounts(total: number): {
   application: number;
   advancedApplication: number;
 } {
-  const safeTotal = Math.max(1, Math.min(15, Math.round(total)));
+  const safeTotal = Math.max(1, Math.min(30, Math.round(total)));
   const recallUnderstanding = Math.round(safeTotal * 0.5);
   const application = Math.round(safeTotal * 0.3);
   const advancedApplication = Math.max(0, safeTotal - recallUnderstanding - application);
@@ -282,6 +286,21 @@ export function buildGdptQuizSet(params: {
     const chapterTitle = item.chapter || chapters[0] || 'Nội dung GDPT 2018';
     const cognitiveLevel = mapDifficultyToCognitiveLevel(item.difficulty);
     const difficulty = mapDifficultyToQuizDifficulty(item.difficulty);
+    const needsAtlas =
+      item.needsAtlas === true ||
+      chapterUsesAtlas(subject, grade, chapterTitle) ||
+      questionTextNeedsAtlas(item.content);
+    const atlasMarkers =
+      Array.isArray(item.atlasMarkers) && item.atlasMarkers.length > 0
+        ? item.atlasMarkers.filter(
+            (m) =>
+              m &&
+              typeof m.lat === 'number' &&
+              typeof m.lng === 'number' &&
+              Number.isFinite(m.lat) &&
+              Number.isFinite(m.lng)
+          )
+        : undefined;
 
     return {
       id: `${quizId}-q${idx + 1}`,
@@ -293,6 +312,8 @@ export function buildGdptQuizSet(params: {
       difficulty,
       cognitiveLevel,
       topic: chapterTitle,
+      needsAtlas: needsAtlas || undefined,
+      atlasMarkers,
       source: {
         documentId: docId,
         documentName: `Ngân hàng GDPT 2018 - ${subject} ${grade}`,
@@ -382,7 +403,7 @@ export async function generateGdptQuestions(
   const grade = input.grade.trim();
   const mode = input.mode;
   const chapters = input.chapters.map((c) => c.trim()).filter(Boolean);
-  const questionsPerChapter = Math.max(1, Math.min(15, Math.round(input.questionsPerChapter || 10)));
+  const questionsPerChapter = Math.max(1, Math.min(30, Math.round(input.questionsPerChapter || 10)));
 
   if (!subject || !grade || chapters.length === 0) {
     throw new AiServiceError(

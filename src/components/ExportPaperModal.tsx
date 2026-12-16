@@ -248,8 +248,13 @@ export const ExportPaperModal: React.FC<ExportPaperModalProps> = ({
                 {[
                   {
                     id: 'exam_only',
-                    label: 'Đề thi',
+                    label: 'Đề thi (chỉ câu hỏi)',
                     desc: 'Chỉ gồm câu hỏi và các phương án A, B, C, D (Không có đáp án/lời giải)',
+                  },
+                  {
+                    id: 'exam_with_bubble',
+                    label: 'Đề thi + phiếu tô (bubble sheet)',
+                    desc: 'Thêm trang phiếu trả lời trắc nghiệm để học sinh tô A/B/C/D',
                   },
                   {
                     id: 'exam_with_answers',
@@ -449,6 +454,69 @@ export const ExportPaperModal: React.FC<ExportPaperModalProps> = ({
                     onChange={(e) => setConfig({ ...config, examCode: e.target.value })}
                     className="w-full p-2 bg-white border border-slate-300 rounded-lg text-xs font-bold text-blue-900"
                   />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-slate-600 font-medium block mb-1">Họ tên thí sinh:</label>
+                  <input
+                    type="text"
+                    value={config.candidateNamePlaceholder}
+                    onChange={(e) =>
+                      setConfig({ ...config, candidateNamePlaceholder: e.target.value })
+                    }
+                    placeholder="Họ và tên thí sinh"
+                    className="w-full p-2 bg-white border border-slate-300 rounded-lg text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-slate-600 font-medium block mb-1">Mã số / SBD:</label>
+                  <input
+                    type="text"
+                    value={config.candidateIdPlaceholder}
+                    onChange={(e) =>
+                      setConfig({ ...config, candidateIdPlaceholder: e.target.value })
+                    }
+                    placeholder="Mã số sinh viên"
+                    className="w-full p-2 bg-white border border-slate-300 rounded-lg text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-slate-600 font-medium block mb-1">Cỡ chữ:</label>
+                  <select
+                    value={config.fontSize}
+                    onChange={(e) =>
+                      setConfig({
+                        ...config,
+                        fontSize: e.target.value as ExamPaperConfig['fontSize'],
+                      })
+                    }
+                    className="w-full p-2 bg-white border border-slate-300 rounded-lg text-xs font-medium"
+                  >
+                    <option value="sm">Nhỏ</option>
+                    <option value="md">Vừa</option>
+                    <option value="lg">Lớn</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-slate-600 font-medium block mb-1">Bố cục đáp án:</label>
+                  <select
+                    value={config.columns}
+                    onChange={(e) =>
+                      setConfig({
+                        ...config,
+                        columns: Number(e.target.value) as 1 | 2,
+                      })
+                    }
+                    className="w-full p-2 bg-white border border-slate-300 rounded-lg text-xs font-medium"
+                  >
+                    <option value={1}>1 cột</option>
+                    <option value={2}>2 cột</option>
+                  </select>
                 </div>
               </div>
             </div>

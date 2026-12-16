@@ -2221,7 +2221,8 @@ export async function listPublicQuizzes(filters: {
 
     return [...memStore.quizzes.values()]
       .filter((entry) => {
-        if (!entry.isPublic) return false;
+        // Kho đề công khai gồm đề public + đề mẫu hệ thống.
+        if (!entry.isPublic && !entry.isSample) return false;
         if (subjectAliases && !subjectAliases.has(entry.subject.toLowerCase())) return false;
         if (gradeAliases && !gradeAliases.has(entry.grade.toLowerCase())) return false;
         if (searchLower) {
@@ -2231,7 +2232,6 @@ export async function listPublicQuizzes(filters: {
         return true;
       })
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .slice(0, 200)
       .map((entry) => ({
         id: entry.quiz.id,
         title: entry.quiz.title,
@@ -2243,7 +2243,8 @@ export async function listPublicQuizzes(filters: {
       }));
   }
 
-  const conditions = ['is_public = TRUE'];
+  // Đề mẫu (is_sample) luôn nằm trong kho đề, kể cả khi is_public bị tắt nhầm.
+  const conditions = ['(is_public = TRUE OR is_sample = TRUE)'];
   const params: string[] = [];
   if (filters.subject) {
     const aliases = getSampleSubjectAliases(filters.subject);
@@ -2263,7 +2264,7 @@ export async function listPublicQuizzes(filters: {
   const [rows] = await getPool().execute<QuizRow[]>(
     `SELECT id, payload, subject, grade, is_public, attempt_count
      FROM quizai_quizzes WHERE ${conditions.join(' AND ')}
-     ORDER BY created_at DESC LIMIT 200`,
+     ORDER BY created_at DESC LIMIT 2000`,
     params
   );
   return rows.map((row) => {

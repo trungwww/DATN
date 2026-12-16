@@ -514,13 +514,7 @@ function UserApp() {
     }
   };
 
-  const saveAttemptRecord = async (pending: {
-    attempt: QuizAttempt;
-    quizSet: QuizSet;
-    attemptType: 'quiz' | 'review';
-    sourceAttemptId?: string;
-  }) => {
-    const record = await saveQuizAttemptApi(pending);
+  const rememberAttemptLocally = (record: QuizAttemptRecord) => {
     setActiveAttempt(record.attempt);
     setAllAttempts((previous) => [
       record,
@@ -532,8 +526,50 @@ function UserApp() {
         ...previous.filter((quiz) => quiz.id !== record.quizSet.id),
       ]);
     }
+  };
+
+  /** Clone đề công khai vào kho bộ đề cá nhân (id mới để tránh đè đề của người khác). */
+  const savePublicQuizIntoPersonalBank = async (quizSet: QuizSet): Promise<QuizSet | null> => {
+    if (!currentUser) return null;
+    const personalCopy: QuizSet = {
+      ...quizSet,
+      id: `quiz-from-public-${quizSet.id}-${Date.now()}`,
+      isPublic: false,
+      isSample: false,
+      createdAt: new Date().toISOString(),
+      title: quizSet.title.startsWith('[Đã làm] ')
+        ? quizSet.title
+        : `[Đã làm] ${quizSet.title}`,
+    };
+    try {
+      const saved = await saveQuizApi(personalCopy);
+      setAllQuizzes((previous) => [
+        saved,
+        ...previous.filter((quiz) => quiz.id !== saved.id && quiz.id !== quizSet.id),
+      ]);
+      return saved;
+    } catch (error) {
+      console.error('[QuizAI][save-public-into-bank] Error:', error);
+      // Vẫn hiện đề trong kho bộ đề từ snapshot lượt làm
+      setAllQuizzes((previous) => [
+        quizSet,
+        ...previous.filter((quiz) => quiz.id !== quizSet.id),
+      ]);
+      return null;
+    }
+  };
+
+  const saveAttemptRecord = async (pending: {
+    attempt: QuizAttempt;
+    quizSet: QuizSet;
+    attemptType: 'quiz' | 'review';
+    sourceAttemptId?: string;
+  }) => {
+    const record = await saveQuizAttemptApi(pending);
+    rememberAttemptLocally(record);
     setUnsavedAttempt(null);
     setAttemptSaveError(null);
+    return record;
   };
 
   const handleSubmitQuiz = async (attempt: QuizAttempt): Promise<boolean | void> => {
@@ -551,13 +587,12 @@ function UserApp() {
           attempt,
           getOrCreateVisitorId()
         );
-        setActiveAttempt(record.attempt);
         setActiveQuizSet(record.quizSet);
+        // Public submit đã ghi vào quizai_attempts khi có user → cập nhật UI ngay
+        rememberAttemptLocally(record);
+
         if (currentUser) {
-          setAllAttempts((previous) => [
-            record,
-            ...previous.filter((item) => item.attempt.id !== record.attempt.id),
-          ]);
+          await savePublicQuizIntoPersonalBank(record.quizSet);
         } else {
           setUnsavedAttempt({
             attempt: record.attempt,
@@ -596,9 +631,16 @@ function UserApp() {
           quizSet: activeQuizSet,
           attemptType: activeAttemptType,
         });
-        setActiveAttempt(tempRecord.attempt);
+        rememberAttemptLocally(tempRecord);
         setUnsavedAttempt({ ...pending, attempt: tempRecord.attempt });
       } catch {
+        const localRecord: QuizAttemptRecord = {
+          attempt,
+          quizSet: activeQuizSet,
+          attemptType: activeAttemptType,
+          sourceAttemptId: pending.sourceAttemptId,
+        };
+        rememberAttemptLocally(localRecord);
         setUnsavedAttempt(pending);
       }
       setAttemptSaveError(null);
@@ -608,7 +650,19 @@ function UserApp() {
 
     try {
       await saveAttemptRecord(pending);
+      // Mọi đề vừa làm xong đều có mặt trong kho bộ đề
+      setAllQuizzes((previous) => [
+        activeQuizSet,
+        ...previous.filter((quiz) => quiz.id !== activeQuizSet.id),
+      ]);
     } catch (error) {
+      const localRecord: QuizAttemptRecord = {
+        attempt,
+        quizSet: activeQuizSet,
+        attemptType: activeAttemptType,
+        sourceAttemptId: pending.sourceAttemptId,
+      };
+      rememberAttemptLocally(localRecord);
       setUnsavedAttempt(pending);
       setAttemptSaveError(
         error instanceof Error ? error.message : 'Không thể lưu kết quả làm bài.'
@@ -692,9 +746,25 @@ function UserApp() {
     }, 60);
   };
 
+  const openPersonalQuizBank = () => {
+    if (!currentUser) {
+      openGuestLoginPrompt(
+        'Đăng nhập để xem Bộ câu hỏi đã tạo từ tài liệu, AI và ngân hàng câu hỏi.'
+      );
+      return;
+    }
+    setLibraryInitialTab('quizzes');
+    setCurrentScreen('library-history');
+  };
+
   const handleNavigateScreen = (screen: ScreenId) => {
     if (screen === 'admin-dashboard') {
       window.location.assign('/admin');
+      return;
+    }
+    // Header "Bộ câu hỏi" → kho bộ đề cá nhân (mọi đề đã tạo).
+    if (screen === 'quiz-detail') {
+      openPersonalQuizBank();
       return;
     }
     if (!currentUser && screen === 'library-history') {
@@ -709,7 +779,17 @@ function UserApp() {
       );
       return;
     }
-    if (screen === 'library-history') setLibraryInitialTab('documents');
+    if (screen === 'library-history') {
+      setLibraryInitialTab('documents');
+      // Làm mới kho bộ đề + lịch sử điểm mỗi lần mở kho tài liệu
+      if (currentUser) {
+        void loadAccountData().catch((error) => {
+          setAccountDataError(
+            error instanceof Error ? error.message : 'Không thể tải dữ liệu kho tài liệu.'
+          );
+        });
+      }
+    }
     setCurrentScreen(screen);
   };
 
@@ -744,6 +824,9 @@ function UserApp() {
         currentUser={currentUser}
         onLogout={currentUser ? () => void handleLogout() : undefined}
         onLogin={currentUser ? undefined : handleLogin}
+        isPersonalQuizBank={
+          currentScreen === 'library-history' && libraryInitialTab === 'quizzes'
+        }
       />
 
       {accountDataError && (
@@ -911,8 +994,10 @@ function UserApp() {
 
         {currentScreen === 'library-history' && currentUser && (
           <LibraryHistoryScreen
+            key={`library-${libraryInitialTab}`}
             documents={allDocuments}
             initialTab={libraryInitialTab}
+            mode={libraryInitialTab === 'quizzes' ? 'quiz-bank' : 'library'}
             quizList={allQuizzes}
             attemptsHistory={allAttempts}
             onSelectQuiz={(quiz) => {
@@ -922,6 +1007,16 @@ function UserApp() {
               setReviewSourceAttemptId(undefined);
               setLibraryQuizReturnContext('quizzes', quiz.id);
               setCurrentScreen('quiz-detail');
+            }}
+            onRetakeQuiz={(quiz) => {
+              setActiveQuizSet(quiz);
+              setActivePublicQuiz(false);
+              setActiveAttempt(INITIAL_QUIZ_ATTEMPT);
+              setActiveAttemptType('quiz');
+              setReviewSourceAttemptId(undefined);
+              setAttemptSaveError(null);
+              setLibraryQuizReturnContext('quizzes', quiz.id);
+              setCurrentScreen('quiz-taking');
             }}
             onSelectAttempt={(record) => {
               setActiveAttempt(record.attempt);

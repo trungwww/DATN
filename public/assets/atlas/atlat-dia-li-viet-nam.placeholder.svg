@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 560" role="img" aria-labelledby="title desc">
+  <title id="title">Atlat Địa lí Việt Nam — Placeholder</title>
+  <desc id="desc">
+    Ảnh tạm thay thế trang Atlat. TODO: thay bằng ảnh/scan trang Atlat Địa lí Việt Nam thật
+    (NXB Giáo dục – CT GDPT 2018). Đường bờ biển mang tính minh họa, không dùng làm tư liệu chính thức.
+  </desc>
+
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#eef6ff"/>
+      <stop offset="100%" stop-color="#f8fafc"/>
+    </linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#cbd5e1" stroke-width="0.6"/>
+    </pattern>
+  </defs>
+
+  <rect width="800" height="560" fill="url(#bg)"/>
+  <rect width="800" height="560" fill="url(#grid)" opacity="0.45"/>
+
+  <!-- Decorative frame -->
+  <rect x="24" y="24" width="752" height="512" rx="18" fill="none" stroke="#64748b" stroke-width="2" stroke-dasharray="8 6"/>
+
+  <!-- Simplified Vietnam-shaped landmass (illustrative only; NOT official Natural Earth geometry) -->
+  <g transform="translate(290,70)">
+    <path
+      d="M120 20
+         C150 40 165 70 160 105
+         C155 140 145 165 150 200
+         C155 235 170 255 185 285
+         C200 315 210 345 200 375
+         C190 400 170 415 145 430
+         C120 445 105 460 115 485
+         C95 470 80 450 70 425
+         C60 400 55 370 50 340
+         C45 300 40 265 55 230
+         C70 195 85 165 90 130
+         C95 95 100 55 120 20 Z"
+      fill="#86efac"
+      stroke="#166534"
+      stroke-width="2"
+      opacity="0.9"
+    />
+    <circle cx="95" cy="95" r="4" fill="#dc2626"/>
+    <text x="108" y="98" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#14532d">Hà Nội (minh họa)</text>
+  </g>
+
+  <!-- Legend -->
+  <g font-family="Segoe UI, Arial, sans-serif">
+    <rect x="48" y="48" width="280" height="96" rx="12" fill="#fff7ed" stroke="#fdba74"/>
+    <text x="64" y="78" font-size="16" font-weight="700" fill="#9a3412">PLACEHOLDER — CHƯA PHẢI ATLAS THẬT</text>
+    <text x="64" y="102" font-size="13" fill="#9a3412">Atlat Địa lí Việt Nam (GDPT 2018)</text>
+    <text x="64" y="124" font-size="12" fill="#c2410c">TODO: thay file này bằng ảnh trang Atlat chính thức</text>
+  </g>
+
+  <text x="400" y="520" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#64748b">
+    Nguồn tạm: hình minh họa nội bộ QuizAI · không dùng Natural Earth/official CAD làm bản đồ học liệu
+  </text>
+</svg>

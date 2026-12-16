@@ -28,6 +28,61 @@ const TIN_HOC_HIGH = [
   'Chủ đề 7: Hướng nghiệp với tin học',
 ];
 
+/** KHTN 6–9 (KNTT): đủ chương cả năm (HK1 + HK2). Dùng chung cho Vật lí / Hóa / Sinh vì SGK tích hợp. */
+const KHTN_6 = [
+  'Chương 1: Mở đầu về khoa học tự nhiên',
+  'Chương 2: Chất quanh ta',
+  'Chương 3: Một số vật liệu, nguyên liệu, nhiên liệu, lương thực, thực phẩm thông dụng',
+  'Chương 4: Hỗn hợp. Tách chất ra khỏi hỗn hợp',
+  'Chương 5: Tế bào',
+  'Chương 6: Từ tế bào đến cơ thể',
+  'Chương 7: Đa dạng thế giới sống',
+  'Chương 8: Lực trong đời sống',
+  'Chương 9: Năng lượng',
+  'Chương 10: Trái Đất và bầu trời',
+];
+
+const KHTN_7 = [
+  'Chương 1: Nguyên tử. Sơ lược về bảng tuần hoàn các nguyên tố hóa học',
+  'Chương 2: Phân tử. Liên kết hóa học',
+  'Chương 3: Tốc độ',
+  'Chương 4: Âm thanh',
+  'Chương 5: Ánh sáng',
+  'Chương 6: Từ',
+  'Chương 7: Trao đổi chất và chuyển hóa năng lượng ở sinh vật',
+  'Chương 8: Cảm ứng ở sinh vật',
+  'Chương 9: Sinh trưởng và phát triển ở sinh vật',
+  'Chương 10: Sinh sản ở sinh vật',
+];
+
+const KHTN_8 = [
+  'Chương 1: Phản ứng hóa học',
+  'Chương 2: Một số hợp chất thông dụng',
+  'Chương 3: Khối lượng riêng và áp suất',
+  'Chương 4: Tác dụng làm quay của lực',
+  'Chương 5: Điện',
+  'Chương 6: Nhiệt',
+  'Chương 7: Sinh học cơ thể người',
+  'Chương 8: Sinh vật và môi trường',
+];
+
+const KHTN_9 = [
+  'Chương 1: Năng lượng cơ học',
+  'Chương 2: Ánh sáng',
+  'Chương 3: Điện',
+  'Chương 4: Điện từ',
+  'Chương 5: Năng lượng với cuộc sống',
+  'Chương 6: Kim loại. Sự khác nhau cơ bản giữa phi kim và kim loại',
+  'Chương 7: Giới thiệu về chất hữu cơ. Hydrocarbon và nguồn nhiên liệu',
+  'Chương 8: Ethylic alcohol và acetic acid',
+  'Chương 9: Lipid. Carbohydrate. Protein. Polymer',
+  'Chương 10: Khai thác tài nguyên từ vỏ Trái Đất',
+  'Chương 11: Di truyền học Mendel. Cơ sở phân tử của hiện tượng di truyền',
+  'Chương 12: Di truyền nhiễm sắc thể',
+  'Chương 13: Di truyền học với con người và đời sống',
+  'Chương 14: Tiến hóa',
+];
+
 export const GDPT_CHAPTERS: Record<string, Partial<Record<string, string[]>>> = {
   'Toán': {
     'Lớp 1': [
@@ -418,31 +473,10 @@ export const GDPT_CHAPTERS: Record<string, Partial<Record<string, string[]>>> = 
   },
 
   'Vật lí': {
-    'Lớp 6': [
-      'Chương 1: Các phép đo',
-      'Chương 8: Lực trong đời sống',
-      'Chương 9: Năng lượng',
-      'Chương 10: Trái Đất và bầu trời',
-    ],
-    'Lớp 7': [
-      'Chương 3: Tốc độ',
-      'Chương 4: Âm thanh',
-      'Chương 5: Ánh sáng',
-      'Chương 6: Từ',
-    ],
-    'Lớp 8': [
-      'Chương 3: Khối lượng riêng và áp suất',
-      'Chương 4: Tác dụng làm quay của lực',
-      'Chương 5: Điện',
-      'Chương 6: Nhiệt',
-    ],
-    'Lớp 9': [
-      'Chương 1: Năng lượng cơ học',
-      'Chương 2: Ánh sáng',
-      'Chương 3: Điện',
-      'Chương 4: Điện từ',
-      'Chương 5: Năng lượng với cuộc sống',
-    ],
+    'Lớp 6': KHTN_6,
+    'Lớp 7': KHTN_7,
+    'Lớp 8': KHTN_8,
+    'Lớp 9': KHTN_9,
     'Lớp 10': [
       'Chương 1: Mở đầu',
       'Chương 2: Động học',
@@ -467,26 +501,10 @@ export const GDPT_CHAPTERS: Record<string, Partial<Record<string, string[]>>> = 
   },
 
   'Hóa học': {
-    'Lớp 6': [
-      'Chương 2: Chất quanh ta',
-      'Chương 3: Một số vật liệu, nguyên liệu, nhiên liệu, lương thực, thực phẩm thông dụng',
-      'Chương 4: Hỗn hợp. Tách chất ra khỏi hỗn hợp',
-    ],
-    'Lớp 7': [
-      'Chương 1: Nguyên tử. Sơ lược về bảng tuần hoàn các nguyên tố hóa học',
-      'Chương 2: Phân tử',
-    ],
-    'Lớp 8': [
-      'Chương 1: Phản ứng hóa học',
-      'Chương 2: Một số hợp chất thông dụng',
-    ],
-    'Lớp 9': [
-      'Chương 6: Kim loại. Sự khác nhau cơ bản giữa phi kim và kim loại',
-      'Chương 7: Giới thiệu về chất hữu cơ. Hydrocarbon và nguồn nhiên liệu',
-      'Chương 8: Ethylic alcohol và acetic acid',
-      'Chương 9: Lipid. Carbohydrate. Protein. Polymer',
-      'Chương 10: Khai thác tài nguyên từ vỏ Trái Đất',
-    ],
+    'Lớp 6': KHTN_6,
+    'Lớp 7': KHTN_7,
+    'Lớp 8': KHTN_8,
+    'Lớp 9': KHTN_9,
     'Lớp 10': [
       'Chương 1: Cấu tạo nguyên tử',
       'Chương 2: Bảng tuần hoàn các nguyên tố hóa học',
@@ -517,27 +535,10 @@ export const GDPT_CHAPTERS: Record<string, Partial<Record<string, string[]>>> = 
   },
 
   'Sinh học': {
-    'Lớp 6': [
-      'Chương 5: Tế bào',
-      'Chương 6: Từ tế bào đến cơ thể',
-      'Chương 7: Đa dạng thế giới sống',
-    ],
-    'Lớp 7': [
-      'Chương 7: Trao đổi chất và chuyển hóa năng lượng ở sinh vật',
-      'Chương 8: Cảm ứng ở sinh vật',
-      'Chương 9: Sinh trưởng và phát triển ở sinh vật',
-      'Chương 10: Sinh sản ở sinh vật',
-    ],
-    'Lớp 8': [
-      'Chương 7: Sinh học cơ thể người',
-      'Chương 8: Sinh vật và môi trường',
-    ],
-    'Lớp 9': [
-      'Chương 11: Di truyền học Mendel. Cơ sở phân tử của hiện tượng di truyền',
-      'Chương 12: Di truyền nhiễm sắc thể',
-      'Chương 13: Di truyền học với con người và đời sống',
-      'Chương 14: Tiến hóa',
-    ],
+    'Lớp 6': KHTN_6,
+    'Lớp 7': KHTN_7,
+    'Lớp 8': KHTN_8,
+    'Lớp 9': KHTN_9,
     'Lớp 10': [
       'Chương 1: Thành phần hóa học của tế bào',
       'Chương 2: Cấu trúc tế bào',

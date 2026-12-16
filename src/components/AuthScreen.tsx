@@ -32,7 +32,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [confirmPassword, setConfirmPassword] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
-  const [devCodeHint, setDevCodeHint] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const resetForgotState = () => {
@@ -41,7 +40,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     setResetCode('');
     setNewPassword('');
     setConfirmPassword('');
-    setDevCodeHint(null);
     setInfoMessage(null);
     setErrorMessage(null);
   };
@@ -72,13 +70,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     setIsSubmitting(true);
     try {
       if (resetStep === 'request') {
-        const result = await requestPasswordResetApi(email);
-        setDevCodeHint(result.devCode || null);
-        setInfoMessage(
-          result.devCode
-            ? `Đã tạo mã xác thực (SMTP chưa cấu hình — dùng mã hiển thị bên dưới). Mã hết hạn sau ${result.expiresInMinutes} phút.`
-            : `Đã gửi mã xác thực tới email của bạn. Mã hết hạn sau ${result.expiresInMinutes} phút.`
-        );
+        await requestPasswordResetApi(email);
+        setInfoMessage('Mã đã được gửi về email của bạn.');
         setResetStep('verify');
       } else if (resetStep === 'verify') {
         await verifyPasswordResetCodeApi(email, resetCode);
@@ -118,7 +111,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     ? resetStep === 'request'
       ? 'Nhập email đã đăng ký để nhận mã xác thực đặt lại mật khẩu.'
       : resetStep === 'verify'
-        ? 'Kiểm tra hộp thư (hoặc mã dev) và nhập mã 6 số.'
+        ? 'Mở email của bạn và nhập mã xác thực 6 số.'
         : 'Mật khẩu mới cần từ 8 đến 128 ký tự.'
     : 'Lịch sử làm bài và ôn tập được lưu riêng cho tài khoản của bạn.';
 
@@ -159,13 +152,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             className="mb-5 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900"
           >
             {infoMessage}
-          </div>
-        )}
-
-        {devCodeHint && forgotMode && resetStep !== 'request' && (
-          <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-            <span className="font-semibold">Mã dev (SMTP chưa bật): </span>
-            <span className="font-mono tracking-widest">{devCodeHint}</span>
           </div>
         )}
 
@@ -303,23 +289,24 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               />
             </label>
 
-            {!isRegistering && (
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setForgotMode(true);
-                    setResetStep('request');
-                    setErrorMessage(null);
-                    setInfoMessage(null);
-                    setDevCodeHint(null);
-                  }}
-                  className="text-sm font-semibold text-indigo-700 hover:text-violet-700"
-                >
-                  Quên mật khẩu?
-                </button>
-              </div>
-            )}
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  setForgotMode(true);
+                  setIsRegistering(false);
+                  setResetStep('request');
+                  setErrorMessage(null);
+                  setInfoMessage(null);
+                  setResetCode('');
+                  setNewPassword('');
+                  setConfirmPassword('');
+                }}
+                className="text-sm font-semibold text-indigo-700 hover:text-violet-700"
+              >
+                Quên mật khẩu?
+              </button>
+            </div>
 
             <button
               type="submit"

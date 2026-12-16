@@ -3,6 +3,8 @@ import { QuizSet, QuizAttempt } from '../types';
 import { MathText } from './MathText';
 import { TikzPreview } from './TikzPreview';
 import { QuestionDiagram } from './QuestionDiagram';
+import { AtlasFigure } from './AtlasFigure';
+import { shouldShowAtlasForQuestion } from '../data/gdptAtlas';
 
 interface QuizTakingScreenProps {
   quizSet: QuizSet;
@@ -297,6 +299,21 @@ export const QuizTakingScreen: React.FC<QuizTakingScreenProps> = ({
                 diagramSvg={currentQuestion.diagramSvg}
               />
               <QuestionDiagram svg={currentQuestion.diagramSvg} />
+              {shouldShowAtlasForQuestion({
+                subject: quizSet.subject,
+                grade: quizSet.grade,
+                chapter: currentQuestion.source.chapter,
+                questionText: currentQuestion.questionText,
+                needsAtlas: currentQuestion.needsAtlas,
+              }) && (
+                <AtlasFigure
+                  className="mt-2"
+                  subject={quizSet.subject}
+                  grade={quizSet.grade}
+                  chapter={currentQuestion.source.chapter}
+                  markers={currentQuestion.atlasMarkers}
+                />
+              )}
               <p className="text-xs text-slate-500">
                 Chọn 1 trong 4 phương án bên dưới (hoặc dùng phím tắt A, B, C, D):
               </p>

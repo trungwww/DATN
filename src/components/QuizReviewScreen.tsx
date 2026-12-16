@@ -6,6 +6,8 @@ import { MathText } from './MathText';
 import { TikzPreview } from './TikzPreview';
 import { QuestionDiagram } from './QuestionDiagram';
 import { OptionExplanations } from './OptionExplanations';
+import { AtlasFigure } from './AtlasFigure';
+import { shouldShowAtlasForQuestion } from '../data/gdptAtlas';
 
 interface QuizReviewScreenProps {
   attempt: QuizAttempt;
@@ -210,6 +212,21 @@ export const QuizReviewScreen: React.FC<QuizReviewScreenProps> = ({
                 diagramSvg={q.diagramSvg}
               />
               <QuestionDiagram svg={q.diagramSvg} />
+              {shouldShowAtlasForQuestion({
+                subject: quizSet.subject,
+                grade: quizSet.grade,
+                chapter: q.source.chapter,
+                questionText: q.questionText,
+                needsAtlas: q.needsAtlas,
+              }) && (
+                <AtlasFigure
+                  className="mt-2"
+                  subject={quizSet.subject}
+                  grade={quizSet.grade}
+                  chapter={q.source.chapter}
+                  markers={q.atlasMarkers}
+                />
+              )}
 
               {/* 4 Options */}
               <div className="space-y-2">

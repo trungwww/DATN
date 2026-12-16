@@ -398,6 +398,191 @@ Khi lai 2 hay nhiều cặp tính trạng tương phản phân ly độc lập, 
   },
 ];
 
+/** Tạo nhanh tài liệu gợi ý (đủ nội dung để tạo đề) — làm đầy kho tài liệu học tập. */
+function makeSuggestedDoc(params: {
+  id: string;
+  title: string;
+  category: string;
+  description: string;
+  fileName: string;
+  fileSize: string;
+  pageCount: number;
+  chapters: Array<{ title: string; section: string; body: string }>;
+}): SampleDocument {
+  const content = params.chapters
+    .map((ch, i) => `${ch.title.toUpperCase()}\n${ch.section}:\n${ch.body}`)
+    .join('\n\n');
+  return {
+    id: params.id,
+    title: params.title,
+    category: params.category,
+    description: params.description,
+    fileName: params.fileName,
+    fileSize: params.fileSize,
+    pageCount: params.pageCount,
+    content,
+    isSuggested: true,
+    chapters: params.chapters.map((ch, i) => ({
+      id: `${params.id}-chap-${i + 1}`,
+      chapterNumber: i + 1,
+      title: ch.title,
+      pageStart: i * 10 + 1,
+      pageEnd: (i + 1) * 10,
+      sections: [
+        {
+          id: `${params.id}-sec-${i + 1}`,
+          chapterId: `${params.id}-chap-${i + 1}`,
+          sectionNumber: `${i + 1}.1`,
+          title: ch.section,
+          page: i * 10 + 2,
+        },
+      ],
+    })),
+    knowledgeUnits: params.chapters.map((ch, i) => ({
+      id: `${params.id}-ku-${i + 1}`,
+      documentId: params.id,
+      chapter: ch.title,
+      section: ch.section,
+      name: ch.section,
+      type: 'concept' as const,
+      description: ch.body.slice(0, 160),
+      importance: 'core' as const,
+      sourceChunkId: `${params.id}-chunk-${i + 1}`,
+      sourceText: ch.body.slice(0, 220),
+      pageNumber: i * 10 + 2,
+    })),
+  };
+}
+
+SAMPLE_DOCUMENTS.push(
+  makeSuggestedDoc({
+    id: 'doc-suggest-toan-9',
+    title: 'Gợi ý đề tạo: Toán 9 – Phương trình bậc hai',
+    category: 'Toán',
+    description: 'Ôn tập phương trình bậc hai, biệt thức Δ và ứng dụng vào bài toán thực tế.',
+    fileName: 'Toan9_PhuongTrinhBacHai.pdf',
+    fileSize: '1.2 MB',
+    pageCount: 28,
+    chapters: [
+      {
+        title: 'Chương 1 – Phương trình bậc hai một ẩn',
+        section: 'Dạng ax² + bx + c = 0',
+        body: 'Phương trình bậc hai có dạng ax² + bx + c = 0 (a ≠ 0). Biệt thức Δ = b² − 4ac quyết định số nghiệm: Δ > 0 có hai nghiệm phân biệt, Δ = 0 nghiệm kép, Δ < 0 vô nghiệm thực.',
+      },
+      {
+        title: 'Chương 2 – Hệ thức Viète',
+        section: 'Tổng và tích nghiệm',
+        body: 'Nếu x1, x2 là nghiệm thì x1 + x2 = −b/a và x1·x2 = c/a. Hệ thức Viète dùng để lập phương trình và giải bài toán liên quan nghiệm mà không cần tìm từng nghiệm.',
+      },
+    ],
+  }),
+  makeSuggestedDoc({
+    id: 'doc-suggest-vatli-10',
+    title: 'Gợi ý đề tạo: Vật lí 10 – Động học',
+    category: 'Vật lí',
+    description: 'Chuyển động thẳng đều, biến đổi đều, vận tốc và gia tốc.',
+    fileName: 'VatLi10_DongHoc.pdf',
+    fileSize: '1.5 MB',
+    pageCount: 32,
+    chapters: [
+      {
+        title: 'Chương 1 – Chuyển động thẳng đều',
+        section: 'Vận tốc và quãng đường',
+        body: 'Trong chuyển động thẳng đều, vận tốc không đổi. Quãng đường s = v·t. Đồ thị s–t là đường thẳng qua gốc, đồ thị v–t là đường nằm ngang.',
+      },
+      {
+        title: 'Chương 2 – Chuyển động thẳng biến đổi đều',
+        section: 'Gia tốc',
+        body: 'Gia tốc a = (v − v0)/t. Phương trình vận tốc v = v0 + at. Phương trình quãng đường s = v0·t + ½at².',
+      },
+    ],
+  }),
+  makeSuggestedDoc({
+    id: 'doc-suggest-hoa-11',
+    title: 'Gợi ý đề tạo: Hóa học 11 – Hydrocarbon',
+    category: 'Hóa học',
+    description: 'Alkane, alkene, arene và phản ứng đặc trưng của hydrocarbon.',
+    fileName: 'Hoa11_Hydrocarbon.pdf',
+    fileSize: '1.4 MB',
+    pageCount: 30,
+    chapters: [
+      {
+        title: 'Chương 1 – Alkane',
+        section: 'Đồng đẳng và phản ứng thế',
+        body: 'Alkane có công thức chung CnH2n+2, liên kết đơn C–C. Phản ứng đặc trưng là phản ứng thế halogen dưới ánh sáng, tạo dẫn xuất halogen và HX.',
+      },
+      {
+        title: 'Chương 2 – Alkene và Aren',
+        section: 'Liên kết pi và phản ứng cộng',
+        body: 'Alkene có liên kết đôi, công thức CnH2n, dễ tham gia phản ứng cộng. Aren (benzene) bền vững nhờ hệ thống electron pi liên hợp, ưu tiên phản ứng thế vào nhân thơm.',
+      },
+    ],
+  }),
+  makeSuggestedDoc({
+    id: 'doc-suggest-lichsu-12',
+    title: 'Gợi ý đề tạo: Lịch sử 12 – Đổi mới và hội nhập',
+    category: 'Lịch sử',
+    description: 'Công cuộc Đổi mới từ 1986 và tiến trình hội nhập quốc tế của Việt Nam.',
+    fileName: 'LichSu12_DoiMoi.pdf',
+    fileSize: '1.1 MB',
+    pageCount: 24,
+    chapters: [
+      {
+        title: 'Chương 1 – Đường lối Đổi mới',
+        section: 'Đại hội VI (1986)',
+        body: 'Đại hội VI của Đảng (1986) đề ra đường lối Đổi mới toàn diện, lấy kinh tế làm trọng tâm, xây dựng nền kinh tế hàng hóa nhiều thành phần theo định hướng xã hội chủ nghĩa.',
+      },
+      {
+        title: 'Chương 2 – Hội nhập quốc tế',
+        section: 'ASEAN và WTO',
+        body: 'Việt Nam gia nhập ASEAN (1995), ký Hiệp định thương mại Việt – Mỹ (2000), trở thành thành viên WTO (2007), mở rộng quan hệ đối tác chiến lược với nhiều quốc gia.',
+      },
+    ],
+  }),
+  makeSuggestedDoc({
+    id: 'doc-suggest-van-8',
+    title: 'Gợi ý đề tạo: Ngữ văn 8 – Nghị luận xã hội',
+    category: 'Ngữ văn',
+    description: 'Cấu trúc bài nghị luận xã hội, luận điểm và dẫn chứng thuyết phục.',
+    fileName: 'NguVan8_NghiLuanXH.pdf',
+    fileSize: '980 KB',
+    pageCount: 22,
+    chapters: [
+      {
+        title: 'Chương 1 – Cấu trúc bài nghị luận',
+        section: 'Mở – thân – kết',
+        body: 'Bài nghị luận xã hội gồm mở bài nêu vấn đề, thân bài triển khai luận điểm kèm dẫn chứng, kết bài khẳng định và liên hệ. Mỗi luận điểm cần rõ ràng, có dẫn chứng và phân tích.',
+      },
+      {
+        title: 'Chương 2 – Kĩ năng lập luận',
+        section: 'Luận điểm và dẫn chứng',
+        body: 'Luận điểm là ý kiến then chốt cần bảo vệ. Dẫn chứng lấy từ thực tế, số liệu hoặc tác phẩm văn học. Phân tích gắn dẫn chứng với luận điểm để tăng sức thuyết phục.',
+      },
+    ],
+  }),
+  makeSuggestedDoc({
+    id: 'doc-suggest-tinhoc-10',
+    title: 'Gợi ý đề tạo: Tin học 10 – Thuật toán cơ bản',
+    category: 'Tin học',
+    description: 'Khái niệm thuật toán, cấu trúc điều khiển và biểu diễn bằng sơ đồ khối.',
+    fileName: 'TinHoc10_ThuatToan.pdf',
+    fileSize: '1.0 MB',
+    pageCount: 26,
+    chapters: [
+      {
+        title: 'Chương 1 – Khái niệm thuật toán',
+        section: 'Tính đúng đắn và dừng',
+        body: 'Thuật toán là dãy hữu hạn các bước để giải một bài toán. Thuật toán phải xác định, hữu hạn, đúng đắn và có tính tổng quát cho lớp bài toán cùng dạng.',
+      },
+      {
+        title: 'Chương 2 – Cấu trúc điều khiển',
+        section: 'Tuần tự, rẽ nhánh, lặp',
+        body: 'Ba cấu trúc cơ bản: tuần tự (thực hiện lần lượt), rẽ nhánh (if–else theo điều kiện), lặp (for/while khi cần lặp lại thao tác). Sơ đồ khối giúp mô tả trực quan luồng thuật toán.',
+      },
+    ],
+  })
+);
+
 // Rich Initial Questions for CSDL.pdf (Matches exact Test Cases 1, 2, 3, 4)
 export const INITIAL_QUIZ_SET: QuizSet = {
   id: 'quiz-csdl-exam-01',
